@@ -37,6 +37,14 @@ DRAG_YEARS = 4  # the funds' lag behind their index: measured over the last year
 ROLL_DAYS = 7  # the RB contract: the nearest with at least this many days left, as the bot rolls
 FX_CODES = ("USD", "EUR", "CNY", "GBP", "CHF", "JPY", "HKD", "AED", "KZT", "TRY", "INR")
 CAPITAL_PLANS = ("book", "now", "risk", "regime")  # = capital.PLANS
+# The book's shares the account follows (research/book_menu.py, 2026-11-28): the risk budget, or fixed shares of the
+# capital (stocks, bonds, trend; the scenario limit still cuts them). Applied over the page's options by book_opts.
+PORTFOLIOS = {
+    "risk": ("бюджет риска (тренд около четверти)", {}),
+    "w30": ("акции 20%, облигации 50%, тренд 30%", {"method": "weights", "budget": (0.20, 0.50, 0.30)}),
+    "w50": ("акции 20%, облигации 30%, тренд 50%", {"method": "weights", "budget": (0.20, 0.30, 0.50)}),
+    "w70": ("акции 15%, облигации 15%, тренд 70%", {"method": "weights", "budget": (0.15, 0.15, 0.70)}),
+}
 FUND_BETA_FALLBACK = (0.4, 0.2)  # a real-estate fund with less than half a year of prices: assumed betas (MCFTR, OFZ)
 WEEKS = book.WEEKS
 ISS_TQBR = ("https://iss.moex.com/iss/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off"
@@ -73,6 +81,7 @@ class Settings:
     fx_haircut: float = 0.01
     funds: list[dict] = field(default_factory=list)  # real-estate funds: {"secid", "units", "payout"}
     capital_plan: str = "risk"  # the whole capital's plan (capital.PLANS) the account and the bot's plan follow
+    portfolio: str = "risk"  # the book's shares (PORTFOLIOS) the account, the whole capital and the bot's plan follow
 
     @property
     def capital(self) -> float:
@@ -95,6 +104,8 @@ class Settings:
             raise ValueError("плата за тариф - от 0 до 100 000 ₽ в месяц, налог - от 0 до 30%")
         if s.capital_plan not in CAPITAL_PLANS:
             raise ValueError(f"план всего капитала: один из {', '.join(CAPITAL_PLANS)}")
+        if s.portfolio not in PORTFOLIOS:
+            raise ValueError(f"портфель: один из {', '.join(PORTFOLIOS)}")
         if s.bonds not in ("fund", "futures") or s.trend_exec not in ("daily", "weekly"):
             raise ValueError("облигации: fund | futures; тренд: daily | weekly")
         for k, choices in (("mmf", FUND_CHOICES["mmf"]), ("bond_fund", FUND_CHOICES["bond"]),
@@ -743,6 +754,12 @@ def wealth(d: book.Data, s: Settings, account_value: float, scen_rows: list[dict
             "cushion": gold_v + fx_v, "cushion_share": (gold_v + fx_v) / total if total else 0.0}
 
 
+def book_opts(opts: dict | None, s: Settings) -> book.Opts:
+    """The book's options of a request (the equity sleeve, the bonds, the trend, the limit) with the shares of the
+    portfolio chosen in the settings: the account, the whole capital and the bot's plan follow the same book."""
+    return book.Opts.from_dict({**(opts or {}), **PORTFOLIOS[s.portfolio][1]})
+
+
 # ---------------------------------------------------------------------------- the report
 
 
@@ -751,8 +768,8 @@ VARIANTS_CAPITAL = (1_000_000.0, 3_000_000.0)
 
 def report(req: dict) -> dict:
     t_start = time.time()
-    o = book.Opts.from_dict(req.get("opts") or {})
     s = Settings.from_dict({**asdict(load_settings()), **(req.get("settings") or {})})
+    o = book_opts(req.get("opts"), s)
     d = book.data(o.cost)
     if d.fut_px is None:
         raise ValueError("данные блоков собраны старой версией: перезапустите сервер")
@@ -777,6 +794,11 @@ def report(req: dict) -> dict:
         alt.append(("limit40", "сценарный предел 40% вместо " + f"{o.limit:.0%}", replace(o, limit=0.4), s, s.capital))
     if o.limit > 0:
         alt.append(("no_cap", "без сценарного предела", replace(o, limit=0.0), s, s.capital))
+    base_opts = {k: v for k, v in o.as_dict().items() if k not in ("method", "budget")}
+    for key, (title, over) in PORTFOLIOS.items():
+        if key != s.portfolio:
+            alt.append((f"portfolio_{key}", f"портфель: {title}", book.Opts.from_dict({**base_opts, **over}),
+                        replace(s, portfolio=key), s.capital))
     for C in VARIANTS_CAPITAL:
         if C > s.capital * 1.2:
             alt.append((f"cap{int(C)}", f"те же настройки на {C / 1e6:g} млн ₽", o, s, C))
@@ -821,8 +843,8 @@ def export(req: dict) -> dict:
 
     from .study import clean
 
-    o = book.Opts.from_dict(req.get("opts") or {})
     s = Settings.from_dict({**asdict(load_settings()), **(req.get("settings") or {})})
+    o = book_opts(req.get("opts"), s)
     d = book.data(o.cost)
     if d.fut_px is None:
         raise ValueError("данные блоков собраны старой версией: перезапустите расчёт")
@@ -850,6 +872,7 @@ def export(req: dict) -> dict:
     h = res["held"][-1]
     return clean({
         "version": PLAN_VERSION, "made": datetime.now(UTC).isoformat(timespec="seconds"), "date": d.dates[-1],
+        "portfolio": {"key": s.portfolio, "title": PORTFOLIOS[s.portfolio][0]},
         "decided": today["decided"], "picked": today["picked"], "opts": o.as_dict(),
         "funds": {"mmf": s.mmf, "bond": s.bond_fund, "index": s.index_fund},
         "bonds_mode": "own" if o.bonds == "own" else s.bonds,

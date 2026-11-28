@@ -132,3 +132,14 @@ def test_wealth_in_the_scenarios(monkeypatch):
     assert r["total"] == pytest.approx(5_000)
     assert w["funds"][0]["total"] == pytest.approx(0.15)
     assert w["cushion"] == pytest.approx(180_000)
+
+
+def test_the_chosen_portfolio_sets_the_books_shares():
+    with pytest.raises(ValueError):
+        account.Settings.from_dict({"portfolio": "all_in"})
+    page = {"equity": "gbm", "bonds": "own", "trend": "main_guard", "limit": 0.25}
+    o = account.book_opts(page, account.Settings(portfolio="w50"))
+    assert o.method == "weights" and o.budget == pytest.approx((0.2, 0.3, 0.5))
+    assert o.equity == "gbm" and o.limit == 0.25, "the page's other options kept"
+    r = account.book_opts(page, account.Settings())
+    assert r.method == "risk" and r.budget == book.OWN_BUDGET, "the risk budget by default (own bonds: their budget)"

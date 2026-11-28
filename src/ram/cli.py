@@ -152,14 +152,16 @@ def main(argv: list[str] | None = None) -> int:
         over = {}
         for kv in a.set:
             k, _, v = kv.partition("=")
-            over[k] = v if k in ("mmf", "bond_fund", "index_fund", "bonds", "trend_exec", "capital_plan") else float(v)
+            over[k] = v if k in ("mmf", "bond_fund", "index_fund", "bonds", "trend_exec", "capital_plan", "portfolio") \
+                else float(v)
         if a.save:
             account.save_settings({**account.load_settings().as_dict(), **over})
         if a.export:
             out = account.write_export(a.export, {"opts": {"limit": a.limit, "trend": a.trend, "equity": a.equity,
                                                            "bonds": a.bonds}, "settings": over})
             w = out["weights"]
-            print(f"План для бота: {a.export} на {out['date']} (решение {out['decided']}); акции {w['equity']:.0%}, "
+            print(f"План для бота: {a.export} на {out['date']} (решение {out['decided']}, портфель "
+                  f"«{out['portfolio']['title']}»); акции {w['equity']:.0%}, "
                   f"облигации {w['bonds']:.0%}, тренд {w['trend']:.0%}, деньги {w['cash']:.0%}; бумаг {len(out['rows'])}, "
                   f"фьючерсов {len(out['futures'])}")
             if out.get("bond_policy"):
@@ -173,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Счёт {rub(st['capital'])} ₽ ({rub(st['money'])} на бумаги, {rub(st['futures_money'])} под фьючерсы), "
               f"{m['from']}..{m['to']}; комиссии {st['fee']:.3%} / фьючерсы {st['fee_fut']:.3%}, тариф "
               f"{st['fee_month']:.0f} ₽/мес, налог {st['tax']:.0%}")
+        print(f"  портфель: {account.PORTFOLIOS[st['portfolio']][0]}; план всего капитала: {st['capital_plan']}")
         print(f"  {'':58}{'до налога':>10}{'после':>8}{'вол.':>7}{'просадка':>10}{'лоты':>6}")
         for r in res["rows"]:
             after = r.get("after_tax_cagr")

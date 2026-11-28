@@ -190,7 +190,8 @@ export interface AccountSettings {
   money: number; futures_money: number; fee: number; fee_fut: number; fee_month: number; tax: number;
   slip_stock: number; slip_fut: number; slip_fund: number; mmf: string; bond_fund: string; index_fund: string;
   bonds: "fund" | "futures"; trend_exec: "daily" | "weekly"; gold_grams: number; gold_haircut: number;
-  fx: Record<string, number>; fx_haircut: number; funds: AccountFund[]; capital_plan: string; capital?: number;
+  fx: Record<string, number>; fx_haircut: number; funds: AccountFund[]; capital_plan: string; portfolio: string;
+  capital?: number;
 }
 export interface AccountCosts { stocks: number; funds: number; futures: number; fixed: number; drag: number; div_tax: number; income_tax: number }
 export interface AccountRow {

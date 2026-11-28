@@ -305,8 +305,8 @@ def report(req: dict) -> dict:
     """Every plan since the book's start, its yearly returns and growth; today: the capital's classes, each plan's
     shares, the worst scenarios on the whole capital, the moves by hand; the currency held as cash or as bonds."""
     t_start = time.time()
-    o = book.Opts.from_dict(req.get("opts") or {"bonds": "own"})
     s = account.Settings.from_dict({**asdict(account.load_settings()), **(req.get("settings") or {})})
+    o = account.book_opts(req.get("opts") or {"bonds": "own"}, s)
     d = book.data(o.cost)
     res = book.run(d, o, log=True)
     ctx = context(d, o, res, s)

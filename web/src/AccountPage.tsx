@@ -12,6 +12,10 @@ type Opts = Pick<BookRequest, "limit" | "trend" | "equity" | "bonds">;
 const OPTS: Opts = { limit: 0.25, trend: "main_guard", equity: "composite", bonds: "own" };  // the bot trades the protected rule since 2026-11-27; own bonds since 2026-11-28
 const FUNDS = { mmf: ["LQDT", "SBMM", "AKMM", "TMON"], bond: ["SBGB", "TOFZ"], index: ["SBMX", "TMOS", "EQMX"] };
 const FX = ["USD", "EUR", "CNY"];
+const PORTFOLIOS: [string, string][] = [  // = account.PORTFOLIOS
+  ["risk", "бюджет риска (тренд около четверти)"], ["w30", "акции 20%, облигации 50%, тренд 30%"],
+  ["w50", "акции 20%, облигации 30%, тренд 50%"], ["w70", "акции 15%, облигации 15%, тренд 70%"],
+];
 const COSTS: [keyof AccountCosts, ReactNode][] = [
   ["stocks", "акции"], ["funds", "фонды и деньги"], ["futures", "фьючерсы"], ["fixed", "тариф"],
   ["drag", <Term k="fund_drag" key="d">отставание фондов</Term>], ["div_tax", "налог с дивидендов"], ["income_tax", "НДФЛ за год"],
@@ -126,6 +130,12 @@ export function AccountPage() {
             </div>
           </div>
           <div className="lab-controls book-budget">
+            <label className="field">
+              <span><Term k="portfolio_choice">Портфель</Term></span>
+              <select value={draft.portfolio} onChange={(e) => set("portfolio", e.target.value)}>
+                {PORTFOLIOS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+              </select>
+            </label>
             <label className="field">
               <span><Term k="scenario_cap">Предел потерь в сценарии</Term></span>
               <select value={opts.limit} onChange={(e) => setOpts({ ...opts, limit: Number(e.target.value) })}>
