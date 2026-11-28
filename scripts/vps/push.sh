@@ -18,7 +18,8 @@ VPS="${VPS:?set VPS=user@host}"
 REMOTE_DIR="${REMOTE_DIR:-/opt/ResearchAssetsManagement}"
 SAS_DATA="${SAS_DATA:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/../server-analytic-system/data}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SSH="${SSH:-ssh}"
+SSH="${SSH:-ssh}"  # may carry options: SSH="ssh -i ~/.ssh/key" (rsync takes it as a string, ssh as words)
+read -r -a SSH_CMD <<< "${SSH}"
 
 log() { printf '\n[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 
@@ -26,12 +27,12 @@ cd "${ROOT}"
 git diff --quiet HEAD -- src pyproject.toml scripts || log "WARNING: uncommitted changes in src/, scripts/ or pyproject.toml are NOT sent (only the last commit)"
 
 log "Code of $(git rev-parse --short HEAD) -> ${VPS}:${REMOTE_DIR}"
-"${SSH}" "${VPS}" "sudo mkdir -p '${REMOTE_DIR}' && sudo chown \"\$(id -un)\" '${REMOTE_DIR}'"
-git archive --format=tar HEAD src pyproject.toml scripts README.md | "${SSH}" "${VPS}" "tar -x -C '${REMOTE_DIR}'"
-git rev-parse HEAD | "${SSH}" "${VPS}" "cat > '${REMOTE_DIR}/COMMIT'"
+"${SSH_CMD[@]}" "${VPS}" "sudo mkdir -p '${REMOTE_DIR}' && sudo chown \"\$(id -un)\" '${REMOTE_DIR}'"
+git archive --format=tar HEAD src pyproject.toml scripts README.md | "${SSH_CMD[@]}" "${VPS}" "tar -x -C '${REMOTE_DIR}'"
+git rev-parse HEAD | "${SSH_CMD[@]}" "${VPS}" "cat > '${REMOTE_DIR}/COMMIT'"
 
 log "Settings and cache (data/user, data/cache)"
-"${SSH}" "${VPS}" "mkdir -p '${REMOTE_DIR}/data/user' '${REMOTE_DIR}/data/cache' '${REMOTE_DIR}/sas-data'"
+"${SSH_CMD[@]}" "${VPS}" "mkdir -p '${REMOTE_DIR}/data/user' '${REMOTE_DIR}/data/cache' '${REMOTE_DIR}/sas-data'"
 [[ -d data/user ]] && rsync -az data/user/ "${VPS}:${REMOTE_DIR}/data/user/"
 rsync -az data/cache/ "${VPS}:${REMOTE_DIR}/data/cache/"
 
@@ -48,4 +49,4 @@ else
 fi
 
 log "Installing on the server (sudo)"
-"${SSH}" -t "${VPS}" "sudo bash '${REMOTE_DIR}/scripts/vps/install.sh'"  # it finds REMOTE_DIR from its own path
+"${SSH_CMD[@]}" -t "${VPS}" "sudo bash '${REMOTE_DIR}/scripts/vps/install.sh'"  # it finds REMOTE_DIR from its own path
