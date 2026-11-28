@@ -80,9 +80,11 @@ def ffill_on(src_dates: list[str], src_values: np.ndarray, days: list[str]) -> n
     return out.astype(float)
 
 
-def despike(days: list[str], px: np.ndarray, k: float = 8.0, back: float = 0.25, span: int = 3) -> tuple[list[str], np.ndarray, int]:
-    """Drop isolated bad prints: a jump of more than k robust sigmas that comes back within `span` days to within
-    `back` of the jump (Yahoo's front-month futures flip between contracts around expiry)."""
+def despike(days: list[str], px: np.ndarray, k: float = 8.0, back: float = 0.25, span: int = 3,
+            min_jump: float = 0.0) -> tuple[list[str], np.ndarray, int]:
+    """Drop isolated bad prints: a jump of more than k robust sigmas (and more than `min_jump` in log) that comes back
+    within `span` days to within `back` of the jump (Yahoo's front-month futures flip between contracts around expiry;
+    a thin FORTS contract's bad print)."""
     if len(px) < 50:
         return days, px, 0
     r = np.diff(np.log(px))
@@ -93,7 +95,7 @@ def despike(days: list[str], px: np.ndarray, k: float = 8.0, back: float = 0.25,
     i = 1
     while i < len(px) - 1:
         jump = math.log(px[i] / px[i - 1])
-        if abs(jump) > k * sd:
+        if abs(jump) > max(k * sd, min_jump):
             for s in range(1, span + 1):
                 if i + s >= len(px):
                     break
@@ -183,6 +185,12 @@ def build(specs: list[AssetSpec], history_from: str | None = None, history_to: s
             warnings.append(f"{label}: ближний фьючерс Yahoo без поправки на смену контракта - гэпы ролла остаются в "
                             "доходности; надёжнее склейка FORTS (moex:cont) или фонд"
                             + (f"; убрано выбросов: {dropped}" if dropped else ""))
+        elif spec.id.startswith("moex:cont:"):  # ISS's history of a thin contract has single bad prints (LKOH
+            # 2022-02-25: 3 497 between 55 770 and 55 246); a real crisis day comes back too (Si 2014-12-16 +19%, then
+            # -13%), so only a jump of more than half the price (|ln| > 0.5) counts
+            days, px, dropped = despike(days, px, min_jump=0.5)
+            if dropped:
+                warnings.append(f"{label}: убраны разовые выбросы склейки FORTS (цена возвращалась за 1-3 дня): {dropped}")
         currency = s.currency
         if spec.rub and currency != "RUB":
             fx = sources.load(f"cbr:{currency}")
