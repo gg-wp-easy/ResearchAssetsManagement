@@ -4,6 +4,8 @@
 #   * REMOTE_DIR/.venv with the lab (pip install -e .);
 #   * ram-plan.service: `ram account --trend main_guard --export <the bot's state>/book_plan.json` as the bot's user,
 #     with RAM_SAS_DATA=REMOTE_DIR/sas-data; ram-plan.timer runs it every day at 07:30 MSK and after a boot;
+#   * the same run records the month's decisions in the forward test's journal (REMOTE_DIR/data/forward/journal.json,
+#     forward.py; push.sh never overwrites it) and puts its verdicts into the plan for the app; pull.sh brings it home;
 #   * a first run now, so the bot has a plan at once.
 # The bot (trade-t-bot) reads the file named in its config.toml: [portfolio] plan_file.
 set -Eeuo pipefail
@@ -21,10 +23,12 @@ BOT_DIR="$(systemctl show "${BOT_SERVICE}" -p WorkingDirectory --value 2>/dev/nu
 RUN_USER="$(systemctl show "${BOT_SERVICE}" -p User --value 2>/dev/null || true)"
 RUN_USER="${RUN_USER:-$(stat -c '%U' "${BOT_DIR}")}"
 PLAN_FILE="${PLAN_FILE:-${BOT_DIR}/state/book_plan.json}"
+FORWARD_FILE="${FORWARD_FILE:-${REMOTE_DIR}/data/forward/journal.json}"
 PYTHON="${PYTHON:-python3}"
 "${PYTHON}" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || fail "the lab needs Python 3.11+: set PYTHON=python3.12"
 
 log "Environment in ${REMOTE_DIR}/.venv (user ${RUN_USER})"
+mkdir -p "$(dirname "${FORWARD_FILE}")"
 chown -R "${RUN_USER}:$(id -gn "${RUN_USER}")" "${REMOTE_DIR}"
 sudo -u "${RUN_USER}" "${PYTHON}" -m venv "${REMOTE_DIR}/.venv"
 sudo -u "${RUN_USER}" "${REMOTE_DIR}/.venv/bin/python" -m pip install --quiet --upgrade pip
@@ -42,7 +46,7 @@ Type=oneshot
 User=${RUN_USER}
 WorkingDirectory=${REMOTE_DIR}
 Environment=RAM_SAS_DATA=${REMOTE_DIR}/sas-data
-ExecStart=${REMOTE_DIR}/.venv/bin/ram account ${PLAN_ARGS} --export ${PLAN_FILE}
+ExecStart=${REMOTE_DIR}/.venv/bin/ram account ${PLAN_ARGS} --export ${PLAN_FILE} --forward ${FORWARD_FILE}
 TimeoutStartSec=1800
 Nice=10
 EOF

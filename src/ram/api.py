@@ -179,6 +179,20 @@ def account_settings_put(req: dict) -> dict:
         raise HTTPException(400, str(e)) from e
 
 
+@app.get("/api/forward")
+def forward_report() -> dict:
+    """The forward test (forward.py): the journal of decisions frozen when they were made, scored on the weeks after.
+    The server's journal comes here with scripts/vps/pull.sh. Not cached: the file changes outside the API."""
+    from . import forward
+    with _factor_lock:
+        try:
+            return clean(forward.report())
+        except NotFound as e:
+            raise HTTPException(404, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+
 @app.post("/api/account")
 def account_report(req: dict) -> dict:
     """The book on a real account (account.py): whole lots and contracts, fees, the tax, the plan, the wealth around it."""

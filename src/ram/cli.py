@@ -47,6 +47,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="настройки счёта на этот расчёт (money=200000 bonds=futures trend_exec=weekly ...)")
     ac.add_argument("--save", action="store_true", help="сохранить --set в data/user/account.json")
     ac.add_argument("--export", metavar="ФАЙЛ", help="только записать план для бота (доли, лоты, цены) в JSON-файл")
+    ac.add_argument("--forward", metavar="ЖУРНАЛ", help="с --export: записать решения в журнал проверки вперёд и её итоги в план")
+    fw = sub.add_parser("forward", help="проверка вперёд: решения, записанные в день их принятия, и гипотезы ROADMAP")
+    fw.add_argument("--file", help="журнал (по умолчанию data/forward/journal.json или RAM_FORWARD)")
+    fw.add_argument("--record", action="store_true", help="записать сегодняшнее решение, если его ещё нет")
     ca = sub.add_parser("capital", help="весь капитал: счёт, золото, валюта, фонды недвижимости; планы долей")
     ca.add_argument("--limit", type=float, default=0.25, help="предел потерь портфеля из блоков в любом сценарии")
     ca.add_argument("--trend", default="main_guard", help="main_guard | main")
@@ -144,6 +148,32 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {r['date']} {what}: " + ", ".join(f"{n} {w:.0%}" for n, w in zip(m["sleeves"], r["w"]))
                   + f" · {r['scenario']} {-r['loss_before']:+.0%} → {-r['loss_after']:+.0%}")
         return 0
+    if a.cmd == "forward":
+        from . import book, forward
+
+        path = a.file or forward.default_path()
+        d = book.data(book.Opts().cost)
+        if a.record:
+            got = forward.record(d, path)
+            print(f"Решение {got['formed']}: записано — {', '.join(got['added']) or 'ничего нового'}"
+                  + (f"; нет отбора у {', '.join(got['missing'])}" if got["missing"] else ""))
+        rep = forward.report(path, d)
+        print(f"Журнал {rep['file']}: с {rep['started'] or '—'}, записей {rep['entries']}, последнее решение "
+              f"{rep['last_formed'] or '—'}, недели до {rep['panel_to']}")
+        for n in rep["notes"]:
+            print("  " + n)
+        for v in rep["variants"]:
+            got_ = f"{v['return']:+.1%} за {v['weeks']} нед. с {v['from']}" if v["return"] is not None else "ещё нет недель"
+            print(f"  {v['title']:28} {got_}")
+        for h in rep["hypotheses"]:
+            print(f"  [{h['key']}] {h['title']}: {h['text']}")
+            if h["months"]:
+                print(f"      {h['base_title']} {h['base_return']:+.1%}, {h['candidate_title']} {h['candidate_return']:+.1%};"
+                      f" в среднем {h['diff_month']:+.2%} в месяц за {h['months']} мес. ({h['from']}..{h['to']})")
+        for r in rep["revisions"]:
+            print(f"  ! решение {r['variant']} от {r['formed']} сегодня считается иначе: +{','.join(r['added'])} "
+                  f"−{','.join(r['removed'])} (пересмотр данных или заглядывание вперёд)")
+        return 0
     if a.cmd == "account":
         from . import account
 
@@ -158,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
             account.save_settings({**account.load_settings().as_dict(), **over})
         if a.export:
             out = account.write_export(a.export, {"opts": {"limit": a.limit, "trend": a.trend, "equity": a.equity,
-                                                           "bonds": a.bonds}, "settings": over})
+                                                           "bonds": a.bonds}, "settings": over}, a.forward)
             w = out["weights"]
             print(f"План для бота: {a.export} на {out['date']} (решение {out['decided']}, портфель "
                   f"«{out['portfolio']['title']}»); акции {w['equity']:.0%}, "
@@ -168,6 +198,11 @@ def main(argv: list[str] | None = None) -> int:
                 bp_ = out["bond_policy"]
                 print(f"Облигации: режим ЦБ «{bp_['title']}» с {bp_['since']}, ключевая {bp_['key']:.2%}; "
                       + ", ".join(f"{k} {v:.0%}" for k, v in sorted(bp_["mix"].items(), key=lambda x: -x[1])))
+            fw_ = out.get("forward")
+            if fw_:
+                print("Проверка вперёд: " + (fw_["error"] if "error" in fw_ else
+                                             f"с {fw_['started']}, последнее решение {fw_['last_formed']}; "
+                                             + "; ".join(f"{h['key']} — {h['text']}" for h in fw_["hypotheses"])))
             return 0
         res = account.report({"opts": {"limit": a.limit, "trend": a.trend, "equity": a.equity, "bonds": a.bonds},
                               "settings": over})

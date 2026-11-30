@@ -875,6 +875,8 @@ def export(req: dict) -> dict:
         "portfolio": {"key": s.portfolio, "title": PORTFOLIOS[s.portfolio][0]},
         "decided": today["decided"], "picked": today["picked"], "opts": o.as_dict(),
         "funds": {"mmf": s.mmf, "bond": s.bond_fund, "index": s.index_fund},
+        # what the model takes a trade to cost, per side: the bot sets its fills against it (plan_orders.quality)
+        "costs": {"fee": s.fee, "slip_stock": s.slip_stock, "slip_fund": s.slip_fund},
         "bonds_mode": "own" if o.bonds == "own" else s.bonds,
         "bond_policy": ({k: d.bond_policy[k] for k in ("regime", "title", "since", "key", "mix")}
                         if o.bonds == "own" and d.bond_policy else None),
@@ -908,11 +910,23 @@ def _capital_export(cap: dict | None, pl: dict) -> dict | None:
     return {**{k: cap[k] for k in ("plan", "title", "shares", "outside", "rates", "regime")}, "rows": rows}
 
 
-def write_export(path, req: dict | None = None) -> dict:
-    """export() into `path` atomically (the bot may read it at any moment)."""
+def write_export(path, req: dict | None = None, forward_file=None) -> dict:
+    """export() into `path` atomically (the bot may read it at any moment). With `forward_file` the day's decisions also
+    go into the forward test's journal (forward.py), and its verdicts into the plan ("forward") for the app; a failure
+    there is said in the plan and does not stop it."""
     from pathlib import Path
 
     out = export(req or {})
+    if forward_file:
+        from . import forward
+        from .study import clean
+        try:
+            cost = float(out["opts"]["cost"])
+            d = book.data(cost)
+            forward.record(d, forward_file)
+            out["forward"] = clean(forward.summary(forward.report(forward_file, d, cost)))
+        except Exception as e:  # noqa: BLE001 - the plan goes without it
+            out["forward"] = {"error": f"{type(e).__name__}: {e}"[:300]}
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(target.suffix + ".tmp")

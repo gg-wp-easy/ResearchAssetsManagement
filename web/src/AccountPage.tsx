@@ -6,6 +6,7 @@ import { useTheme } from "./theme";
 import { Card, Note, Segmented, TableWrap, Tile, V } from "./ui";
 import { Guide, Term } from "./help";
 import { EventLine, StatusTag } from "./eventsUi";
+import { ForwardCard } from "./ForwardCard";
 
 const KEY = "ram.account.v1"; // the book's options of this page; the account's settings live on the server
 type Opts = Pick<BookRequest, "limit" | "trend" | "equity" | "bonds">;
@@ -197,6 +198,7 @@ export function AccountPage() {
       {error && <Note kind="warn">Не посчиталось: {error}</Note>}
       {!res && busy && <div className="loading"><div className="spinner" /></div>}
       {res && <AccountView r={res} stale={busy} />}
+      <ForwardCard />
     </div>
   );
 }

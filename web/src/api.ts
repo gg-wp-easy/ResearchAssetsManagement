@@ -184,6 +184,22 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+// ---------------------------------------------------------------------------- the forward test (forward.py)
+export type ForwardStatus = "collecting" | "continue" | "adopt" | "reject";
+export interface ForwardHypothesis {
+  key: string; title: string; base: string; candidate: string; base_title: string; candidate_title: string; since: string;
+  min_months: number; max_months: number; adopt_t: number; drop_t: number; if_adopt: string; if_reject: string;
+  months: number; from: string | null; to: string | null; base_return: N; candidate_return: N; diff_month: N; t: N;
+  status: ForwardStatus; text: string;
+}
+export interface ForwardReport {
+  file: string; started: string | null; panel_to: string; last_formed: string | null; entries: number;
+  variants: { key: string; title: string; weeks: number; from: string | null; return: N; entries: number }[];
+  hypotheses: ForwardHypothesis[];
+  revisions: { variant: string; formed: string; added: string[]; removed: string[] }[];
+  notes: string[];
+}
+
 // ---------------------------------------------------------------------------- the account (account.py)
 export interface AccountFund { secid: string; units: number; payout: number }
 export interface AccountSettings {
@@ -304,6 +320,7 @@ export const api = {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ opts }) }),
   capital: (opts: Partial<BookRequest>) => call<CapitalResult>("/api/capital", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ opts }) }),
+  forward: () => call<ForwardReport>("/api/forward"),
   accountSettings: () => call<AccountSettings>("/api/account/settings"),
   saveAccountSettings: (s: AccountSettings) => call<AccountSettings>("/api/account/settings", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) }),
