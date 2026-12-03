@@ -186,10 +186,12 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 
 // ---------------------------------------------------------------------------- the account (account.py)
 export interface AccountFund { secid: string; units: number; payout: number }
+export type GoldBuy = "exchange" | "bars";  // the gold a plan lacks: the exchange's on the account, or bars by hand
 export interface AccountSettings {
   money: number; futures_money: number; fee: number; fee_fut: number; fee_month: number; tax: number;
   slip_stock: number; slip_fut: number; slip_fund: number; mmf: string; bond_fund: string; index_fund: string;
   bonds: "fund" | "futures"; trend_exec: "daily" | "weekly"; gold_grams: number; gold_haircut: number;
+  gold_buy: GoldBuy;
   fx: Record<string, number>; fx_haircut: number; funds: AccountFund[]; capital_plan: string; portfolio: string;
   capital?: number;
 }
@@ -268,6 +270,7 @@ export interface CapitalResult {
   classes: { key: CapitalClass; title: string; from: string | null; stats: Partial<BondStats> }[];
   years: ({ year: string } & Record<string, number | string>)[]; curves: { dates: string[]; series: Record<string, N[]> };
   holdings: CapitalHolding[]; total: number; shares: Record<string, number>; actions: Record<string, CapitalAction[]>;
+  gold_buy: GoldBuy;
   markets: Record<string, string>;
   regime: { regime: string; title: string; since: string; key: N; budget: Record<string, number> };
   budgets: Record<string, Record<string, number>>;

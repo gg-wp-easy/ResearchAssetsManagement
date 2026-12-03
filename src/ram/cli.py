@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     ca.add_argument("--equity", default="composite", help="composite | gbm | ew | mcftr")
     ca.add_argument("--bonds", default="own", help="own | ofz | corp")
     ca.add_argument("--set", nargs="*", default=[], metavar="КЛЮЧ=ЗНАЧЕНИЕ",
-                    help="золото и валюта на этот расчёт: gold_grams=100 USD=3000 CNY=20000")
+                    help="на этот расчёт: gold_grams=100 USD=3000 CNY=20000 capital_plan=gold10 gold_buy=bars")
     ev = sub.add_parser("events", help="события Мосбиржи: дефолты, банкротства, делистинг, сектор повышенного риска")
     ev.add_argument("--update", action="store_true", help="перечитать ленту новостей биржи сейчас")
     ev.add_argument("--since", help="дочитать ленту вглубь до даты (по умолчанию — два года)")
@@ -160,7 +160,8 @@ def main(argv: list[str] | None = None) -> int:
         over = {}
         for kv in a.set:
             k, _, v = kv.partition("=")
-            over[k] = v if k in ("mmf", "bond_fund", "index_fund", "bonds", "trend_exec", "capital_plan", "portfolio") \
+            over[k] = v if k in ("mmf", "bond_fund", "index_fund", "bonds", "trend_exec", "capital_plan", "gold_buy",
+                                   "portfolio") \
                 else float(v)
         if a.save:
             account.save_settings({**account.load_settings().as_dict(), **over})
@@ -215,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
             if k.upper() in account.FX_CODES:
                 fx[k.upper()] = float(v)
             else:
-                over[k] = float(v)
+                over[k] = v if k in ("capital_plan", "gold_buy") else float(v)
         over["fx"] = fx
         res = capital.report({"opts": {"limit": a.limit, "trend": a.trend, "equity": a.equity, "bonds": a.bonds},
                               "settings": over})

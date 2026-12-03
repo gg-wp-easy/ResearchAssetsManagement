@@ -49,6 +49,28 @@ def test_the_moves_by_hand_buy_on_the_account_what_the_bars_and_cash_do_not_cove
     assert by["book"]["rub"] == pytest.approx(300_000 - 120_000), "the currency bonds are bought out of the account"
 
 
+def test_the_missing_gold_bought_as_bars() -> None:
+    hold = {"by": {"book": 300_000.0, "gold": 20_000.0, "fx": 0.0, "realty": 0.0}}
+    w = {"book": 0.9, "gold": 0.1, "fx": 0.0}
+    by = {a["cls"]: a for a in capital.actions(w, hold, 320_000.0, [], gold_buy="bars", gram=10_000.0)}
+    assert by["gold"]["rub"] == pytest.approx(12_000)
+    fresh = 12_000 / 0.9  # with new money the capital grows too: (20 000 + x) / (320 000 + x) = 10%
+    assert (20_000 + fresh) / (320_000 + fresh) == pytest.approx(0.1)
+    assert f"{fresh:,.0f} ₽ (~1.3 г)" in by["gold"]["text"] and "12,000 ₽ (~1.2 г)" in by["gold"]["text"]
+    assert by["book"]["rub"] == pytest.approx(300_000), "the account buys no gold"
+    by = {a["cls"]: a for a in capital.actions(w, hold, 320_000.0, [])}
+    assert "GLDRUB_TOM" in by["gold"]["text"] and by["book"]["rub"] == pytest.approx(288_000)
+
+
+def test_the_tenth_in_gold_keeps_the_funds_and_holds_no_currency() -> None:
+    def ctx(keys: list[str], shares: dict) -> capital.Context:
+        return capital.Context(keys=keys, R=np.zeros((10, len(keys))), cash=np.zeros(10), hold={"shares": shares},
+                               regime=["hold"] * 10, key=np.zeros(10), notes=[])
+    assert ctx(["book", "gold", "fx"], {"book": 0.5, "fx": 0.5}).today("gold10") == pytest.approx({"book": 0.9, "gold": 0.1, "fx": 0.0})
+    w = ctx(["book", "gold", "fx", "realty"], {"book": 0.7, "realty": 0.3}).today("gold10")
+    assert w == pytest.approx({"book": 0.6, "gold": 0.1, "fx": 0.0, "realty": 0.3})
+
+
 def test_a_currency_bond_accrues_in_its_face_currency_from_the_schedule() -> None:
     days = [(date(2024, 1, 5) + timedelta(days=7 * k)).isoformat() for k in range(4)]
     n = len(days)
@@ -80,6 +102,17 @@ def test_the_account_buys_the_plans_gold_and_currency_less_what_is_outside() -> 
     small = account.on_account({"shares": {"gold": 0.5, "fx": 0.5}, "outside": {}}, 100_000)
     assert sum(small.values()) == pytest.approx(100_000), "never more than the account"
     assert account.on_account(None, 100_000) == {"gold": 0.0, "fx": 0.0}
+    bars = account.on_account({"shares": {"gold": 0.5, "fx": 0.25}, "outside": {}, "gold_buy": "bars"}, 100_000)
+    assert bars == pytest.approx({"gold": 0.0, "fx": 25_000}), "bars are bought by hand, not on the account"
+
+
+def test_the_settings_know_the_plans_and_how_gold_is_bought() -> None:
+    from ram import account
+    assert set(account.CAPITAL_PLANS) == {k for k, _ in capital.PLANS}
+    assert account.Settings.from_dict({}).gold_buy == "exchange", "old settings keep the bot's orders as they were"
+    assert account.Settings.from_dict({"gold_buy": "bars", "capital_plan": "gold10"}).gold_buy == "bars"
+    with pytest.raises(ValueError):
+        account.Settings.from_dict({"gold_buy": "coins"})
 
 
 def test_capital_rows_count_a_currency_bond_in_roubles() -> None:

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type BookRequest, type CapitalPlan, type CapitalResult } from "./api";
+import { api, type BookRequest, type CapitalPlan, type CapitalResult, type GoldBuy } from "./api";
 import { Chart, timeLines } from "./charts";
 import { day, num, pct } from "./format";
 import { Guide, Term } from "./help";
@@ -30,17 +30,23 @@ export function CapitalPage() {
   const [error, setError] = useState("");
   const [plan, setPlan] = useState<string>("");
   const [saved, setSaved] = useState("");
-  useEffect(() => {
+  const load = () => {
     setBusy(true);
     const opts = { ...OPTS, ...read<Partial<Opts>>(ACCOUNT_KEY, {}) };
-    api.capital(opts).then((r) => { setRes(r); setPlan(r.main); }).catch((e) => setError((e as Error).message))
+    return api.capital(opts).then((r) => { setRes(r); setPlan(r.main); }).catch((e) => setError((e as Error).message))
       .finally(() => setBusy(false));
-  }, []);
+  };
+  useEffect(() => { load(); }, []);
   const choose = (p: string) => {  // the plan lives in the account's settings: the bot's plan follows it
     setPlan(p);
     setSaved("");
     api.accountSettings().then((st) => api.saveAccountSettings({ ...st, capital_plan: p }))
       .then(() => setSaved(p)).catch((e) => setError((e as Error).message));
+  };
+  const buyGold = (v: GoldBuy) => {  // the actions and the bot's plan change with it: counted again
+    setBusy(true);
+    api.accountSettings().then((st) => api.saveAccountSettings({ ...st, gold_buy: v })).then(load)
+      .catch((e) => { setError((e as Error).message); setBusy(false); });
   };
   const chosen = res ? (res.plans.find((p) => p.key === plan) ?? res.plans.find((p) => p.key === res.main) ?? res.plans[0]) : null;
 
@@ -48,7 +54,7 @@ export function CapitalPage() {
     <div className="lab">
       <header className="lab-head">
         <h1>Весь капитал</h1>
-        <p>Счёт с портфелем из блоков, физическое золото, наличная валюта и фонды недвижимости — классы одного портфеля. Несколько планов долей, каждый проверен с 2016 года на тех же неделях, что и портфель из блоков; худшие сценарии на весь капитал и что сделать руками. Выбранный план идёт в план счёта и боту: биржевое золото и валютные облигации — строками заявок.</p>
+        <p>Счёт с портфелем из блоков, физическое золото, наличная валюта и фонды недвижимости — классы одного портфеля. Несколько планов долей, каждый проверен с 2016 года на тех же неделях, что и портфель из блоков; худшие сценарии на весь капитал и что сделать руками. Выбранный план идёт в план счёта и боту: валютные облигации и биржевое золото — строками заявок, слитки покупаешь сам.</p>
       </header>
       <Guide id="capital" />
       {error && <Note kind="warn">Не посчиталось: {error}</Note>}
@@ -58,7 +64,7 @@ export function CapitalPage() {
           <Today r={res} />
           <Plans r={res} chosen={chosen.key} onChoose={choose} />
           {saved && <Note>План «{res.plans.find((p) => p.key === saved)?.title}» сохранён: по нему строится план счёта и выгрузка для бота (таймер ram-plan на сервере — со следующего запуска после push.sh).</Note>}
-          <Actions r={res} p={chosen} />
+          <Actions r={res} p={chosen} onGold={buyGold} />
           <Scenarios r={res} p={chosen} />
           <Growth r={res} />
           <Years r={res} />
@@ -136,12 +142,18 @@ function Plans({ r, chosen, onChoose }: { r: CapitalResult; chosen: string; onCh
   );
 }
 
-function Actions({ r, p }: { r: CapitalResult; p: CapitalPlan }) {
+function Actions({ r, p, onGold }: { r: CapitalResult; p: CapitalPlan; onGold: (v: GoldBuy) => void }) {
+  const bars = r.gold_buy === "bars";
   const items = r.actions[p.key] ?? [];
   return (
-    <Card title={`Что сделать руками: «${p.title}»`} sub="План не продаёт слитки и наличную валюту: недостающее он докупает на счёте (биржевое золото, валютные облигации — строки плана счёта и /plan бота), лишнее вне счёта — решение твоё. Портфель из блоков строится на оставшиеся деньги счёта.">
+    <Card title={`Что сделать руками: «${p.title}»`} sub={<>План не продаёт слитки и наличную валюту. {bars ? "Недостающее золото докупаешь слитками сам: ни счёт, ни бот биржевое золото не покупают и не продают. Валютные облигации — строки плана счёта и /plan бота." : "Недостающее он докупает на счёте: биржевое золото и валютные облигации — строки плана счёта и /plan бота."} Лишнее вне счёта — решение твоё. Портфель из блоков строится на оставшиеся деньги счёта.</>}>
+      <div className="lab-controls">
+        <span className="muted">Недостающее золото</span>
+        <Segmented label="Как докупать золото" value={r.gold_buy} onChange={onGold}
+          options={[{ value: "exchange", label: "на бирже" }, { value: "bars", label: "слитками" }]} />
+      </div>
       <ul className="todo">{items.map((a) => <li key={a.cls + a.text}>{a.text}</li>)}</ul>
-      {r.fx_issues.length > 0 && (
+      {r.fx_issues.length > 0 && (p.today.fx ?? 0) > 0.005 && (
         <>
           <h4 className="sub-head"><Term k="fx_bond">Валютные облигации</Term> сегодня — самые ликвидные</h4>
           <TableWrap label="Валютные облигации">

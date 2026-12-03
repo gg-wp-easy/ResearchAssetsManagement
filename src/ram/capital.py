@@ -11,9 +11,12 @@ Classes (weekly returns in roubles on the book's weeks, before taxes):
 * realty - the user's real-estate funds: the unit's exchange price plus the payout given in the settings.
 
 Plans - the classes' shares of the capital, set at each month-end, traded when a class drifts BAND away from them
-(COST a side: the account adds or trims exchange gold and currency bonds; bars and cash are not traded by a plan):
+(COST a side: the account adds or trims exchange gold and currency bonds; bars and cash are not traded by a plan; with
+the setting gold_buy = "bars" the missing gold is bought as bars by hand and the account holds none):
 * book   - everything in the account's book;
 * now    - today's shares of the user's capital, kept (the currency as the cash held);
+* gold10 - a tenth in gold, the rest in the account's book; real-estate funds keep today's share, no currency
+           (research/extra_blocks.py: gold cuts the drawdown by a third at the same return, the yuan does not help);
 * risk   - equal risk budgets of the classes with a year of history (book.budget_weights on the Ledoit-Wolf covariance
            of 156 weeks over cash);
 * regime - the risk budgets by the Bank of Russia's regime (bondpolicy.regimes), set in advance, not fitted: while the
@@ -35,8 +38,8 @@ from .assets import ffill_on
 
 CLASSES = [("book", "счёт: портфель из блоков"), ("gold", "золото"), ("fx", "валюта"), ("realty", "фонды недвижимости")]
 CLASS_TITLES = dict(CLASSES)
-PLANS = [("book", "Всё в портфеле из блоков"), ("now", "Доли сегодня"), ("risk", "Риск поровну"),
-         ("regime", "Риск по режиму ЦБ")]
+PLANS = [("book", "Всё в портфеле из блоков"), ("now", "Доли сегодня"), ("gold10", "Портфель и 10% золота"),
+         ("risk", "Риск поровну"), ("regime", "Риск по режиму ЦБ")]
 PLAN_TITLES = dict(PLANS)
 MAIN_PLAN = "risk"  # no view of the regime by default; the page keeps the plan the user picks
 REGIME_BUDGET = {  # set before any test: the rouble book's share of the risk by the Bank of Russia's regime
@@ -44,6 +47,7 @@ REGIME_BUDGET = {  # set before any test: the rouble book's share of the risk by
     "hold": {"book": 1 / 3, "gold": 1 / 3, "fx": 1 / 3},
     "ease": {"book": 0.2, "gold": 0.4, "fx": 0.4},
 }
+GOLD_SHARE = 0.10  # of the capital in the plan "gold10"
 REALTY_BUDGET = 0.2  # of the risk, when real-estate funds are held; the other classes share the rest in their proportions
 BAND = 0.05
 COST = 0.002
@@ -231,9 +235,12 @@ def worst(scen: book.Scenarios, M: np.ndarray, w: np.ndarray, keys: list[str], m
     return rows[:most]
 
 
-def actions(w: dict[str, float], hold: dict, total: float, fx_issues: list[dict], haircut: float = 0.05) -> list[dict]:
+def actions(w: dict[str, float], hold: dict, total: float, fx_issues: list[dict], haircut: float = 0.05,
+            gold_buy: str = "exchange", gram: float = 0.0) -> list[dict]:
     """What to do by hand for the plan's shares: the account buys exchange gold and currency bonds for the part the
-    bars and the cash do not cover; what is above the plan outside the account is the user's to sell or keep."""
+    bars and the cash do not cover; what is above the plan outside the account is the user's to sell or keep. With
+    gold_buy "bars" the missing gold is bought as bars (`gram` - the exchange price of one): with the account's money,
+    or with new money - then more of it, as the whole capital grows too."""
     out = []
     have = hold["by"]
     acc = have["book"]
@@ -242,7 +249,12 @@ def actions(w: dict[str, float], hold: dict, total: float, fx_issues: list[dict]
         diff = want - have.get(c, 0.0)
         if abs(diff) < 0.01 * total:
             continue
-        if c == "gold":
+        if c == "gold" and diff > 0 and gold_buy == "bars":
+            fresh = diff / max(1 - w.get("gold", 0.0), 0.05)
+            grams = (lambda x: f" (~{x / gram:,.{0 if x >= 10 * gram else 1}f} г)") if gram > 0 else (lambda x: "")
+            text = (f"докупить слитков: новыми деньгами на {fresh:,.0f} ₽{grams(fresh)} или деньгами счёта на "
+                    f"{diff:,.0f} ₽{grams(diff)}; граммы — по биржевой цене, банк продаёт дороже")
+        elif c == "gold":
             text = (f"купить на счёте биржевое золото (GLDRUB_TOM) на {diff:,.0f} ₽" if diff > 0 else
                     f"золота больше плана на {-diff:,.0f} ₽: продажа слитков стоит скидки банка (~{haircut * -diff:,.0f} ₽) — "
                     "не докупать и новые деньги класть на счёт")
@@ -255,7 +267,7 @@ def actions(w: dict[str, float], hold: dict, total: float, fx_issues: list[dict]
             text = (f"фондов недвижимости меньше плана на {diff:,.0f} ₽" if diff > 0 else
                     f"фондов недвижимости больше плана на {-diff:,.0f} ₽")
         out.append({"cls": c, "rub": diff, "text": text})
-    on_account = sum(max(0.0, a["rub"]) for a in out if a["cls"] in ("gold", "fx"))
+    on_account = sum(max(0.0, a["rub"]) for a in out if a["cls"] == "fx" or (a["cls"] == "gold" and gold_buy != "bars"))
     out.append({"cls": "book", "rub": acc - on_account,
                 "text": f"портфелю из блоков на счёте остаётся {acc - on_account:,.0f} ₽ из {acc:,.0f} ₽"
                         + (" — на покупки не хватает денег счёта" if on_account > acc else "")})
@@ -279,6 +291,11 @@ class Context:
             return fixed_target(self.R, t, only_book)
         if plan == "now":
             return fixed_target(self.R, t, np.array([self.hold["shares"].get(k, 0.0) for k in self.keys]))
+        if plan == "gold10":
+            funds = self.hold["shares"].get("realty", 0.0) if "realty" in self.keys else 0.0
+            gold = min(GOLD_SHARE, 1 - funds)
+            w = {"gold": gold, "realty": funds, "book": 1 - gold - funds}
+            return fixed_target(self.R, t, np.array([w.get(k, 0.0) for k in self.keys]))
         b = budgets(self.keys, None if plan == "risk" else self.regime[t])
         w = risk_target(self.R, self.cash, t, b)
         return w if w is not None else fixed_target(self.R, t, only_book)
@@ -358,6 +375,7 @@ def report(req: dict) -> dict:
     total = hold["total"]
     today_fx = (d.bond_policy or {}).get("today", {})
     fx_issues = sorted(today_fx.get("fx_cny", []) + today_fx.get("fx_usd", []), key=lambda b: -(b.get("value4") or 0))
+    gram = _weekly(GOLD, d.dates)[1]
     g = regime[W - 1]
     since = W - 1
     while since > 0 and regime[since - 1] == g:
@@ -368,7 +386,9 @@ def report(req: dict) -> dict:
         "classes": classes, "years": book.years_table(days, curves_x),
         "curves": {"dates": [days[i] for i in idx], "series": curves},
         "holdings": hold["items"], "total": total, "shares": hold["shares"],
-        "actions": {p: actions(dict(zip(keys, today_w[p].tolist())), hold, total, fx_issues, s.gold_haircut) for p in plans},
+        "actions": {p: actions(dict(zip(keys, today_w[p].tolist())), hold, total, fx_issues, s.gold_haircut,
+                               s.gold_buy, gram) for p in plans},
+        "gold_buy": s.gold_buy,
         "markets": dict(zip(MARKET_KEYS, book.MARKETS)),
         "regime": {"regime": g, "title": bp.REGIME_TITLES[g], "since": d.dates[since],
                    "key": None if not math.isfinite(key[-1]) else float(key[-1]),
@@ -429,9 +449,9 @@ def plan_section(d: book.Data, o: book.Opts, res: dict, s: account.Settings) -> 
         rates[code] = float(c.values[-1])
     g = sources.load(GOLD)
     rows = [{"kind": "gold", "code": GOLD_CODE, "name": GOLD_NAME, "weight": 1.0, "lot": 1, "price": float(g.values[-1]),
-             "currency": "RUB", "price_date": g.dates[-1]}]
+             "currency": "RUB", "price_date": g.dates[-1]}] if s.gold_buy != "bars" else []
     outside = {c: float(v) for c, v in ctx.hold["by"].items() if c != "book"}
-    amount = account.on_account({"shares": shares, "outside": outside}, s.capital)["fx"]  # on the settings' capital
+    amount = account.on_account({"shares": shares, "outside": outside, "gold_buy": s.gold_buy}, s.capital)["fx"]  # on the settings' capital
     today = account.without_exits({k: (d.bond_policy or {}).get("today", {}).get(k, []) for k in FX_MIX})
     for b in fx_choice(today, amount, rates):
         rows.append({"kind": "fx_bond", "code": b["secid"], "name": b["name"], "weight": b["weight"], "lot": 1,
@@ -441,7 +461,7 @@ def plan_section(d: book.Data, o: book.Opts, res: dict, s: account.Settings) -> 
     W = len(d.dates)
     g_ = ctx.regime[W - 1]
     return {"plan": s.capital_plan, "title": PLAN_TITLES[s.capital_plan], "shares": shares,
-            "outside": outside, "rates": rates, "rows": rows,
+            "outside": outside, "rates": rates, "rows": rows, "gold_buy": s.gold_buy,
             "regime": {"regime": g_, "title": bp.REGIME_TITLES[g_],
                        "key": None if not math.isfinite(ctx.key[-1]) else float(ctx.key[-1])}}
 

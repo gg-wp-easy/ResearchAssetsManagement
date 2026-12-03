@@ -36,7 +36,8 @@ FUND_INDEX = {"mmf": "cash", "bond": "moex:index:RGBITR", "index": "moex:index:M
 DRAG_YEARS = 4  # the funds' lag behind their index: measured over the last years
 ROLL_DAYS = 7  # the RB contract: the nearest with at least this many days left, as the bot rolls
 FX_CODES = ("USD", "EUR", "CNY", "GBP", "CHF", "JPY", "HKD", "AED", "KZT", "TRY", "INR")
-CAPITAL_PLANS = ("book", "now", "risk", "regime")  # = capital.PLANS
+CAPITAL_PLANS = ("book", "now", "gold10", "risk", "regime")  # = capital.PLANS
+GOLD_BUY = ("exchange", "bars")  # the gold a plan lacks: the exchange's on the account, or bars bought by hand
 # The book's shares the account follows (research/book_menu.py, 2026-11-28): the risk budget, or fixed shares of the
 # capital (stocks, bonds, trend; the scenario limit still cuts them). Applied over the page's options by book_opts.
 PORTFOLIOS = {
@@ -77,6 +78,7 @@ class Settings:
     trend_exec: str = "daily"  # daily (the bot) | weekly (by hand at the book's weekly decision)
     gold_grams: float = 0.0
     gold_haircut: float = 0.05  # a bank buys bars below the exchange price
+    gold_buy: str = "exchange"  # GOLD_BUY: with "bars" neither the account nor the bot buys the exchange gold
     fx: dict[str, float] = field(default_factory=lambda: {"USD": 0.0, "EUR": 0.0, "CNY": 0.0})
     fx_haircut: float = 0.01
     funds: list[dict] = field(default_factory=list)  # real-estate funds: {"secid", "units", "payout"}
@@ -104,6 +106,8 @@ class Settings:
             raise ValueError("плата за тариф - от 0 до 100 000 ₽ в месяц, налог - от 0 до 30%")
         if s.capital_plan not in CAPITAL_PLANS:
             raise ValueError(f"план всего капитала: один из {', '.join(CAPITAL_PLANS)}")
+        if s.gold_buy not in GOLD_BUY:
+            raise ValueError(f"недостающее золото: {' | '.join(GOLD_BUY)}")
         if s.portfolio not in PORTFOLIOS:
             raise ValueError(f"портфель: один из {', '.join(PORTFOLIOS)}")
         if s.bonds not in ("fund", "futures") or s.trend_exec not in ("daily", "weekly"):
@@ -530,12 +534,14 @@ def money_only(d: book.Data, t0: int, s: Settings, capital: float, drag: float) 
 def on_account(cap: dict | None, C: float) -> dict[str, float]:
     """Roubles of the exchange gold and the currency bonds the account holds for the whole capital's plan: the plan's
     share of the whole capital (the broker capital C and the wealth outside it) less what the bars and the cash already
-    hold; at most the account's money."""
+    hold; at most the account's money. No gold when the missing part is bought as bars."""
     if not cap:
         return {"gold": 0.0, "fx": 0.0}
     out_ = cap.get("outside", {})
     total = C + sum(out_.values())
     want = {c: max(0.0, cap["shares"].get(c, 0.0) * total - out_.get(c, 0.0)) for c in ("gold", "fx")}
+    if cap.get("gold_buy") == "bars":
+        want["gold"] = 0.0
     s = sum(want.values())
     return {c: v * min(1.0, C / s) for c, v in want.items()} if s > 0 else want
 
@@ -905,7 +911,7 @@ def _capital_export(cap: dict | None, pl: dict) -> dict | None:
     status = {r["code"]: r for r in pl["rows"] if r["kind"] in ("gold", "fx_bond")}
     rows = [{**r, "status": status.get(r["code"], {}).get("status", "ok"), "events": status.get(r["code"], {}).get("events", [])}
             for r in cap["rows"]]
-    return {**{k: cap[k] for k in ("plan", "title", "shares", "outside", "rates", "regime")}, "rows": rows}
+    return {**{k: cap[k] for k in ("plan", "title", "shares", "outside", "rates", "regime", "gold_buy")}, "rows": rows}
 
 
 def write_export(path, req: dict | None = None) -> dict:
