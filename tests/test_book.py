@@ -164,3 +164,17 @@ def test_equity_sleeve_sells_on_exchange_news():
     assert picks[4] == ["A", "C"]  # out at the next formation too
     raw, _, none = book.equity_sleeve(p, [m1, m2], "ew", 0.0, {}, None)
     assert none == [] and raw[3] == pytest.approx(-0.5 / 3 * (1 / 1.01) * 1.01, rel=1e-6)
+
+
+def test_cli_prints_a_share_sold_on_an_event(monkeypatch, capsys):
+    """`ram book` prints the latest decisions: a sale on an exchange event is one of them."""
+    from ram import cli
+    row = {"date": "2026-10-16", "w": [0.2, 0.4, 0.3, 0.1], "scenario": "", "loss_before": 0.1, "loss_after": 0.1}
+    log = [{**row, "kind": "event", "name": "ПИК", "share": 0.05, "event": "принудительный выкуп", "news": "2026-10-13"},
+           {**row, "kind": "cut", "scenario": "дефолт"}]
+    monkeypatch.setattr(book, "report", lambda req: {
+        "meta": {"from": "2016-01-29", "to": "2026-11-27", "weeks": 562, "control": "нет", "sleeves": ["акции"]}, "rows": [],
+        "tests": {}, "today": {"date": "2026-11-27", "w": [0.2], "scenarios": [{"label": "дефолт", "loss": 0.1}]}, "log": log})
+    assert cli.main(["book"]) == 0
+    out = capsys.readouterr().out
+    assert "продажа по событию: ПИК, 5% блока акций · принудительный выкуп (2026-10-13)" in out and "срез" in out

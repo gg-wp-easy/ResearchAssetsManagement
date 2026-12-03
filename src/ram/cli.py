@@ -144,6 +144,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  сегодня {td['date']}: " + ", ".join(f"{n} {w:.0%}" for n, w in zip(m["sleeves"], td["w"]))
               + f"; худший сценарий — {td['scenarios'][0]['label']}: {-td['scenarios'][0]['loss']:+.1%}")
         for r in res["log"][:6]:
+            if r["kind"] == "event":  # a share sold on an exchange event: the sleeves' shares do not change
+                print(f"  {r['date']} продажа по событию: {r['name']}, {r['share']:.0%} блока акций · {r['event']} "
+                      f"({r['news']})")
+                continue
             what = {"rebalance": "ребалансировка", "cut": "срез", "adjust": "к цели"}[r["kind"]]
             print(f"  {r['date']} {what}: " + ", ".join(f"{n} {w:.0%}" for n, w in zip(m["sleeves"], r["w"]))
                   + f" · {r['scenario']} {-r['loss_before']:+.0%} → {-r['loss_after']:+.0%}")
