@@ -262,7 +262,7 @@ def curve(days: list[str]) -> dict[str, list[list[float]]]:
     """{day: [[years, effective annual yield]]} of the КБД on the session days from 2014-01-06 (empty before)."""
     path = data_dir() / "zcyc-v1.json"
     try:
-        have = json.loads(path.read_text()) if path.exists() else {}
+        have = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     except ValueError:
         have = {}
     want = [d for d in days if d >= CURVE_FROM and d not in have]
@@ -271,7 +271,7 @@ def curve(days: list[str]) -> dict[str, list[list[float]]]:
             for d, got in zip(want, pool.map(_zcyc_day, want)):
                 have[d] = got
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(have))
+        path.write_text(json.dumps(have), encoding="utf-8")
     return {d: have.get(d, []) for d in days}
 
 

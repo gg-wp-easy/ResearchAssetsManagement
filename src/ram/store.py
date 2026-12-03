@@ -76,7 +76,7 @@ def cached(key: str, fetcher: Callable[[], Series], max_age_hours: float = 12) -
         disk = None
         if path.exists():
             try:
-                blob = json.loads(path.read_text())
+                blob = json.loads(path.read_text(encoding="utf-8"))
                 disk = (float(blob["fetched"]), Series.from_dict(blob["series"]))
             except (ValueError, KeyError):
                 disk = None
@@ -92,7 +92,7 @@ def cached(key: str, fetcher: Callable[[], Series], max_age_hours: float = 12) -
                 return disk[1]
             raise
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"fetched": now, "series": series.as_dict()}, ensure_ascii=False))
+        path.write_text(json.dumps({"fetched": now, "series": series.as_dict()}, ensure_ascii=False), encoding="utf-8")
         _memory[key] = (now, series)
         return series
 
@@ -103,7 +103,7 @@ def cached_json(key: str, fetcher: Callable[[], object], max_age_hours: float = 
     now = time.time()
     if path.exists():
         try:
-            blob = json.loads(path.read_text())
+            blob = json.loads(path.read_text(encoding="utf-8"))
             if now - float(blob["fetched"]) < max_age_hours * 3600:
                 return blob["value"]
         except (ValueError, KeyError):
@@ -112,10 +112,10 @@ def cached_json(key: str, fetcher: Callable[[], object], max_age_hours: float = 
         value = fetcher()
     except Exception:
         if path.exists():
-            return json.loads(path.read_text())["value"]
+            return json.loads(path.read_text(encoding="utf-8"))["value"]
         raise
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"fetched": now, "value": value}, ensure_ascii=False))
+    path.write_text(json.dumps({"fetched": now, "value": value}, ensure_ascii=False), encoding="utf-8")
     return value
 
 

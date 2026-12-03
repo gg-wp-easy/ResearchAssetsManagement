@@ -445,7 +445,7 @@ def valuations(p: universe.Panel, weeks: list[int], M: np.ndarray, progress=None
     cache: dict = {}
     if path.exists():
         try:
-            cache = json.loads(path.read_text())
+            cache = json.loads(path.read_text(encoding="utf-8"))
         except ValueError:
             cache = {}
     todo, out = [], {}
@@ -471,7 +471,7 @@ def valuations(p: universe.Panel, weeks: list[int], M: np.ndarray, progress=None
                 if progress:
                     progress(day)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(cache, ensure_ascii=False, allow_nan=True))
+        path.write_text(json.dumps(cache, ensure_ascii=False, allow_nan=True), encoding="utf-8")
     return out
 
 

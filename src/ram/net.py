@@ -21,7 +21,7 @@ class NotFound(Exception):
 @lru_cache(maxsize=1)
 def _moex_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
-    pem = resources.files("ram").joinpath("certs/russian_trusted_root_ca.pem").read_text()
+    pem = resources.files("ram").joinpath("certs/russian_trusted_root_ca.pem").read_text(encoding="utf-8")
     ctx.load_verify_locations(cadata=pem)
     return ctx
 

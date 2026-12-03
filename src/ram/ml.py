@@ -124,7 +124,7 @@ def forecasts(p: universe.Panel, months: list[factors.Month], start: str, top: i
     path = _cache_path(start, top, p, months)
     if path.exists():
         try:
-            blob = json.loads(path.read_text())
+            blob = json.loads(path.read_text(encoding="utf-8"))
             return {s: {m: {"preds": {int(k): v for k, v in r["preds"].items()}, "importance": r["importance"]}
                         for m, r in ms.items()} for s, ms in blob.items()}
         except (ValueError, KeyError):
@@ -143,7 +143,7 @@ def forecasts(p: universe.Panel, months: list[factors.Month], start: str, top: i
             if progress:
                 progress(f"{skey}/{mkey}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(out))
+    path.write_text(json.dumps(out), encoding="utf-8")
     return out
 
 

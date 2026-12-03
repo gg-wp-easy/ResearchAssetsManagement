@@ -250,7 +250,7 @@ def _load() -> dict:
     p = _path()
     if p.exists():
         try:
-            return json.loads(p.read_text())
+            return json.loads(p.read_text(encoding="utf-8"))
         except ValueError:
             pass
     return {"titles": {}, "bodies": {}, "checked": 0.0}
@@ -304,7 +304,7 @@ def update(since: str | None = None, force: bool = False, progress=None) -> dict
     blob["checked"] = time.time()
     p = _path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(blob, ensure_ascii=False))
+    p.write_text(json.dumps(blob, ensure_ascii=False), encoding="utf-8")
     _parsed.clear()
     return blob
 
@@ -351,7 +351,7 @@ def _issuers_cache() -> dict:
     if _issuers is None:
         p = _issuers_path()
         try:
-            _issuers = json.loads(p.read_text()) if p.exists() else {}
+            _issuers = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
         except ValueError:
             _issuers = {}
         _issuers.setdefault("codes", {})
@@ -363,7 +363,7 @@ def _save_issuers() -> None:
     with _lock:
         p = _issuers_path()
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(_issuers_cache(), ensure_ascii=False))
+        p.write_text(json.dumps(_issuers_cache(), ensure_ascii=False), encoding="utf-8")
 
 
 def _search(q: str) -> list[dict]:
@@ -436,7 +436,7 @@ def _user_dir() -> Path:
 def stoplist() -> list[dict]:
     p = _user_dir() / "stoplist.json"
     try:
-        return json.loads(p.read_text()) if p.exists() else []
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
     except ValueError:
         return []
 
@@ -452,7 +452,7 @@ def save_stoplist(items: list[dict]) -> list[dict]:
         clean.append({"code": code, "reason": str(it.get("reason", ""))[:300], "date": day})
     p = _user_dir() / "stoplist.json"
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(clean, ensure_ascii=False, indent=1))
+    p.write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
     return clean
 
 

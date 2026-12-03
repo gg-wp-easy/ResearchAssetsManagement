@@ -7,6 +7,10 @@ import sys
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Windows writes a redirected stdout in the ANSI code page (cp1251), which has no ₽, −, →, ρ: UTF-8 everywhere.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="ram", description="Исследование управления активами")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("serve", help="сайт и API")
@@ -330,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         req = {k: pr[k] for k in ("assets", "params", "control", "history_from", "period", "start") if k in pr}
         res = run_study(req)
         if a.json:
-            with open(a.json, "w") as fh:
+            with open(a.json, "w", encoding="utf-8") as fh:
                 json.dump(res, fh, ensure_ascii=False)
         m, r = res["meta"], res["rule"]
         print(f"{pr['title']}: {m['period']['from']}..{m['period']['to']} ({m['period']['years']:.1f} лет)")

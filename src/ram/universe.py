@@ -76,7 +76,7 @@ def load_weeks(year_from: int = FIRST_YEAR, progress=None) -> dict[str, tuple[st
         have: dict = {}
         if path.exists():
             try:
-                have = json.loads(path.read_text())
+                have = json.loads(path.read_text(encoding="utf-8"))
             except ValueError:
                 have = {}
         want = [f for f in fridays(date(year, 1, 1), min(date(year, 12, 31), today - timedelta(days=1)))
@@ -88,7 +88,7 @@ def load_weeks(year_from: int = FIRST_YEAR, progress=None) -> dict[str, tuple[st
                     if progress:
                         progress(f.isoformat())
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(have, ensure_ascii=False))
+            path.write_text(json.dumps(have, ensure_ascii=False), encoding="utf-8")
         out.update({k: tuple(v) for k, v in have.items()})
     return dict(sorted(out.items()))
 

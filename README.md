@@ -19,6 +19,17 @@ cd web && npm install && npm run build && cd ..  # сайт собирается
 .venv/bin/ram serve                              # http://127.0.0.1:8000
 ```
 
+Windows (PowerShell; в Windows PowerShell 5.1 нет `&&`, а программы окружения лежат в `.venv\Scripts`):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+cd web; npm ci; npm run build; cd ..             # если PowerShell не даёт запустить npm.ps1 — npm.cmd ci, npm.cmd run build
+.venv\Scripts\ram serve                          # http://127.0.0.1:8000
+```
+
+Дальше в README `.venv/bin/<программа>` на Windows — `.venv\Scripts\<программа>`.
+
 Разработка фронта: `.venv/bin/ram serve` в одном терминале и `cd web && npm run dev` в другом (http://localhost:5173, `/api` проксируется на :8000).
 
 Консоль:

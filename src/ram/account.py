@@ -146,7 +146,7 @@ def _path():
 def load_settings() -> Settings:
     p = _path()
     try:
-        return Settings.from_dict(json.loads(p.read_text())) if p.exists() else Settings()
+        return Settings.from_dict(json.loads(p.read_text(encoding="utf-8"))) if p.exists() else Settings()
     except (ValueError, TypeError):
         return Settings()
 
@@ -156,7 +156,7 @@ def save_settings(d: dict) -> Settings:
     p = _path()
     p.parent.mkdir(parents=True, exist_ok=True)
     blob = asdict(s)
-    p.write_text(json.dumps(blob, ensure_ascii=False, indent=1))
+    p.write_text(json.dumps(blob, ensure_ascii=False, indent=1), encoding="utf-8")
     return s
 
 
