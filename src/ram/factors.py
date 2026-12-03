@@ -255,6 +255,8 @@ def rank_z(x: np.ndarray) -> np.ndarray:
 
 
 def fama_macbeth(months: list[Month], dates: list[str], keys: list[str]) -> dict | None:
+    if not keys:  # a model of the reports' factors only, and there are no reports
+        return None
     coefs, r2, used = [], [], []
     for m in months:
         if any(k not in m.f for k in keys):

@@ -142,6 +142,18 @@ def test_factor_lab_arithmetic_on_a_known_panel(monkeypatch):
     assert res["ic"] == pytest.approx(1.0) and res["ls"] > 0 and res["turnover"] == 0
 
 
+def test_the_lab_works_without_the_reports(monkeypatch):
+    monkeypatch.setattr(sas, "reports", lambda: None)
+    monkeypatch.setattr(sas, "dividends", lambda: None)
+    monkeypatch.setattr(sources, "load", lambda *a, **k: (_ for _ in ()).throw(sources.NotFound("no")))
+    monkeypatch.setattr(universe, "panel", _panel)
+    res = factors.lab("2015-01-01", top=30)
+    assert {"mom", "rev"} <= {r["key"] for r in res["factors"]}
+    assert "price" in {m["key"] for m in res["fm"]}
+    assert "sas" not in {m["key"] for m in res["fm"]}, "a model of the reports' factors only is left out"
+    assert res["valuation"] is None
+
+
 def test_ic_and_fama_macbeth_find_the_planted_premium():
     rng = np.random.default_rng(5)
     months = []
