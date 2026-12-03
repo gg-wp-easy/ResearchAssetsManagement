@@ -8,6 +8,8 @@ dependencies = ["numpy>=1.26", "scipy>=1.11", "scikit-learn>=1.5", "threadpoolct
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27"]
+# ram.neural; torch for an NVIDIA card comes from its own index: pip install torch --index-url https://download.pytorch.org/whl/cu128
+neural = ["torch>=2.7", "xlrd>=2", "openpyxl>=3.1"]
 
 [project.scripts]
 ram = "ram.cli:main"
