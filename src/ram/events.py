@@ -15,6 +15,9 @@ reason ("Основание принятия решения"), so a bond's redem
 
 Issuer-wide events (default, bankruptcy, the high-risk sector, a breach) flag every security of the issuer: a default
 on a bond takes the shares out too. The issuer of a code comes from ISS's securities search (emitent_title).
+
+The parsing and the check of a code moved to nk-research (nk_research.events); the news cache, the issuers' lookup, the
+stop list and the point-in-time exits stay here.
 """
 from __future__ import annotations
 
@@ -24,10 +27,25 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote
+
+# the parsing and the check of a code moved to nk-research; the names stay importable from here
+from nk_research.events import (  # noqa: F401
+    EXCLUDE_DAYS,
+    KINDS,
+    RELEVANT,
+    WARN_DAYS,
+    Event,
+    alive,
+    classify,
+    core_name,
+    issuer_key,
+    matches,
+    parse,
+)
+from nk_research.events import clean as _clean
 
 from .net import fetch_json
 from .store import data_dir
@@ -38,205 +56,7 @@ SEARCH = "https://iss.moex.com/iss/securities.json?iss.meta=off&limit=100&q={q}"
 PAGE = 50
 DEPTH_DAYS = 730  # how far back the first update reads the news (`ram events --since` reads further)
 CHECK_EVERY = 3600  # seconds between looks at the news feed
-EXCLUDE_DAYS = 730  # how long an exclude event keeps the security out
-WARN_DAYS = 120  # how long a warning is shown
 VERSION = 1
-
-RELEVANT = ("Список ценных бумаг", "приостановке торгов", "уровня листинга", "условия проведения торгов",
-            "условий проведения торгов", "повышенного инвес", "дискретный аукцион", "исключении ценных бумаг",
-            "Об оставлении", "делистинг", "дефолт", "банкрот")
-BENIGN = re.compile(r"погашени|конвертаци|аннулирован|обмен[ауе]? |размещени|реорганизац|истечени\w* срока обращения|"
-                    r"снят\w+ с обслуживания|несостоявш|прекращени\w* (?:паевого|ипотечного)|блокировани", re.I)
-BANKRUPT = re.compile(r"банкротств|\(наблюдение\)|конкурсн\w* производств|внешнее управление", re.I)
-BUYOUT = re.compile(r"выкуп", re.I)
-DEFAULT = re.compile(r"дефолт|Облигации Д\b|неисполнени\w* обязательств", re.I)
-DECISION = re.compile(r"(исключить|приостановить|включить|перевести|оставить|возобновить|изменить)", re.I)
-DAY = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})")
-ISIN = re.compile(r"\b(RU[0-9A-Z]{10})\b")
-
-KINDS = {  # kind: (title, level, scope)
-    "default": ("дефолт", "exclude", "issuer"),
-    "bankruptcy": ("банкротство", "exclude", "issuer"),
-    "high_risk": ("сектор повышенного риска", "exclude", "issuer"),
-    "delist": ("исключение из списка", "exclude", "security"),
-    "suspend": ("приостановка торгов", "exclude", "security"),
-    "buyout": ("принудительный выкуп", "exclude", "security"),
-    "stoplist": ("стоп-лист", "exclude", "security"),
-    "breach": ("нарушение требований листинга", "warn", "issuer"),
-    "downgrade": ("смена уровня листинга", "warn", "security"),
-    "restrict": ("ограничение торгов", "warn", "security"),
-    "crash": ("обвал цены", "warn", "security"),
-    "jump": ("резкий рост цены", "warn", "security"),
-    "not_traded": ("не торгуется", "exclude", "security"),
-}
-
-
-@dataclass
-class Event:
-    id: int  # the news id (0: the stop list)
-    date: str  # published
-    kind: str
-    level: str
-    scope: str
-    title: str
-    issuer: str = ""
-    issuer_key: str = ""
-    security: str = ""
-    codes: list[str] = field(default_factory=list)
-    reason: str = ""
-    effective: str = ""  # the day the decision takes effect, if it says so
-    detail: str = ""
-
-    @property
-    def url(self) -> str:
-        return f"https://www.moex.com/n{self.id}" if self.id > 0 else ""
-
-    def as_dict(self) -> dict:
-        d = asdict(self)
-        d["url"] = self.url
-        d["kind_title"] = KINDS[self.kind][0]
-        return d
-
-
-# ---------------------------------------------------------------------------- names
-
-
-FORMS = re.compile(r"международная компания|(?:публичное|непубличное|закрытое|открытое)?\s*акционерное общество|"
-                   r"общество с ограниченной ответственностью|\b(?:мкпао|пао|нао|зао|оао|ао|ооо)\b")
-
-
-def issuer_key(name: str) -> str:
-    """'Публичное акционерное общество "Группа ЛСР"' -> 'группа лср': the legal form and the quotes dropped."""
-    s = (name or "").lower().replace("ё", "е")
-    s = re.sub(r"[«»\"'“”„]", " ", s)
-    s = FORMS.sub(" ", s)
-    s = re.sub(r"[^\w\s\-]", " ", s)
-    return " ".join(s.split())
-
-
-def core_name(name: str) -> str:
-    """The last quoted part of an issuer's name ('Нефтяная компания "Роснефть"' -> 'Роснефть'), or the key."""
-    parts = [p.strip() for p in re.findall(r"[\"«“]([^\"«»“”]+)", name or "") if p.strip()]
-    return parts[-1] if parts else issuer_key(name)
-
-
-def _day(text: str) -> str:
-    m = DAY.search(text or "")
-    return f"{m.group(3)}-{m.group(2)}-{m.group(1)}" if m else ""
-
-
-def _clean(text: str) -> str:
-    text = re.sub(r"<[^>]+>", " ", html.unescape(text or ""))
-    return re.sub(r"\s+", " ", text).strip()
-
-
-# ---------------------------------------------------------------------------- parsing
-
-
-def parse(nid: int, title: str, published: str, body: str) -> list[Event]:
-    """The events of one news item (none for a benign one)."""
-    title, day = _clean(title), published[:10]
-    out: list[Event] = []
-
-    def add(kind: str, **kw) -> None:
-        _, level, scope = KINDS[kind]
-        e = Event(id=nid, date=day, kind=kind, level=level, scope=scope, title=title, **kw)
-        e.issuer_key = issuer_key(e.issuer)
-        out.append(e)
-
-    if "дискретный аукцион" in title:
-        m = re.search(r"бумагам\s+(\S+)", title)
-        dev = re.search(r"Отклонение\s*[–—-]\s*([\d.,]+)\s*%", body)
-        up = "повышение" in body
-        name = re.search(rf"{re.escape(m.group(1))}\s+(.+?)\s+По состоянию", body) if m else None
-        if m:
-            add("jump" if up else "crash", codes=[m.group(1)], issuer=name.group(1) if name else "",
-                detail=(("+" if up else "−") + dev.group(1).replace(".", ",") + "% за 5 минут") if dev else "",
-                reason="дискретный аукцион: цена ушла на 20% и больше за 5 минут")
-        return out
-
-    if "условия проведения торгов" in title or "условий проведения торгов" in title:
-        codes = sorted(set(ISIN.findall(body)))
-        tickers = re.findall(r"RU[0-9A-Z]{10}\s+([A-Z]{3,6}P?)\b", body)
-        m = re.search(r"облигациями\s+(.+?)\s+с\s+\d", title) or re.search(r"допущенным\s+(.+?)\s+дефолтом", body)
-        issuer = m.group(1) if m else ""
-        if DEFAULT.search(body):
-            add("default", issuer=issuer, codes=codes, reason="дефолт: торги в режиме «Облигации Д»")
-        elif BANKRUPT.search(body):
-            add("bankruptcy", issuer=issuer, codes=codes, reason="процедура банкротства")
-        elif "предстоящим исключением из Списка" in body:
-            r = re.search(r"на основании (.{0,160}?)(?:,|\s+установлено)", body)  # noqa: E501
-            add("delist", issuer=issuer, codes=codes, reason=r.group(1) if r else "предстоящее исключение из Списка")
-        elif "для отдельных акций" in title and tickers:
-            m2 = re.search(r"\d{4} года (не допускается[^.]{0,120})", body)
-            add("restrict", issuer=_issuer_in_table(body), codes=sorted(set(codes + tickers)),
-                reason=m2.group(1) if m2 else "дополнительные ограничения торгов")
-        return out
-
-    if "Наименование эмитента" not in body:
-        return out
-    starts = [m.start() for m in re.finditer(r"Наименование эмитента/организации", body)]
-    for k, a in enumerate(starts):
-        item = body[a:starts[k + 1] if k + 1 < len(starts) else len(body)]
-        item = re.split(r"Контактная информация|В торговый день, следующий", item)[0]
-        if "Основание принятия решения" not in item:
-            continue  # ISS cuts long news at ~5000 characters: the last item comes without its reason
-        issuer = re.search(r"организации\s*(.*?)\s*Наименование ценной бумаги", item)
-        sec = re.search(r"Наименование ценной бумаги\s*(.*?)\s*(?:Идентификационный|Регистрационный номер|Торговый код|ISIN)", item)
-        code = re.search(r"Торговый код\s*([A-Za-z0-9\-.]+)", item)
-        isin = re.search(r"ISIN код\s*([A-Z0-9]{12})", item)
-        reason = re.search(r"Основание принятия решения\s*(.*)", item)
-        reason_text = re.split(r"\s+\d+\s*\.\s+(?=[А-ЯЁA-Z])", reason.group(1))[0] if reason else ""
-        reason_text = re.sub(r"\s+\d+\s*\.(\s*\d+\s*\.)?\s*$", "", reason_text).strip()[:300]
-        decision = None
-        for d in DECISION.finditer(body[:a]):
-            decision = d
-        verb = decision.group(1).lower() if decision else ""
-        effective = _day(body[decision.end():decision.end() + 60]) if decision else ""
-        kw = dict(issuer=issuer.group(1).strip() if issuer else "", security=sec.group(1).strip() if sec else "",
-                  codes=sorted({c for c in (code.group(1) if code else "", isin.group(1) if isin else "") if c}),
-                  reason=reason_text, effective=effective)
-        if "повышенного инвестиционного риска" in title and "Об исключении" not in title:
-            add("high_risk", **kw)
-        elif "уровня листинга" in title:
-            add("downgrade", **kw)
-        elif "Об оставлении" in title:
-            if "нарушени" in reason_text:
-                add("breach", **kw)
-        elif "из Сектора" in title:
-            if BANKRUPT.search(reason_text):
-                add("bankruptcy", **kw)
-            elif DEFAULT.search(reason_text):
-                add("default", **kw)
-        elif verb in ("исключить", "приостановить"):
-            if BANKRUPT.search(reason_text):
-                add("bankruptcy", **kw)
-            elif DEFAULT.search(reason_text):
-                add("default", **kw)
-            elif BUYOUT.search(reason_text):
-                add("buyout", **kw)
-            elif not BENIGN.search(reason_text):
-                add("delist" if verb == "исключить" else "suspend", **kw)
-    return _merge(out)
-
-
-def _merge(evs: list[Event]) -> list[Event]:
-    """One event per kind and issuer of a news item: a decision on ten bonds of one issuer is one line."""
-    out: dict[tuple, Event] = {}
-    for e in evs:
-        k = (e.kind, e.issuer_key or e.issuer)
-        if k in out:
-            out[k].codes = sorted(set(out[k].codes) | set(e.codes))
-            if not out[k].reason:
-                out[k].reason = e.reason
-        else:
-            out[k] = e
-    return list(out.values())
-
-
-def _issuer_in_table(body: str) -> str:
-    m = re.search(r"(ПАО|АО|ООО|МКПАО)\s+\"([^\"]+)\"\s+RU", body)
-    return f'{m.group(1)} "{m.group(2)}"' if m else ""
 
 
 # ---------------------------------------------------------------------------- the news cache
@@ -464,35 +284,12 @@ def stop_events() -> list[Event]:
 # ---------------------------------------------------------------------------- checks
 
 
-def _alive(e: Event, today: str) -> bool:
-    days = EXCLUDE_DAYS if e.level == "exclude" else WARN_DAYS
-    return e.date >= (date.fromisoformat(today) - timedelta(days=days)).isoformat()
-
-
-def matches(e: Event, info: dict) -> bool:
-    ids = {info.get("secid"), info.get("isin")} - {"", None}
-    if ids & set(e.codes):
-        return True
-    return e.scope == "issuer" and bool(e.issuer_key) and e.issuer_key == info.get("issuer_key")
-
-
 def check(codes: list[str], events: list[Event] | None = None, today: str | None = None) -> dict[str, dict]:
     """For each code (ticker or ISIN): status exclude / warn / ok, the events behind it (newest first), the issuer."""
     today = today or date.today().isoformat()
     events = events if events is not None else all_events()[0]
     prefetch(codes)
-    out = {}
-    for code in codes:
-        info = security(code)
-        hits = [e for e in events if _alive(e, today) and matches(e, info)]
-        if info.get("is_traded") == 0:
-            hits.insert(0, Event(id=0, date=today, kind="not_traded", level="exclude", scope="security",
-                                 title="бумага не торгуется на бирже", codes=[code], reason="по данным ISS"))
-        hits.sort(key=lambda e: e.level != "exclude")  # the reason to sell first; a stable sort: each level newest first
-        status = "exclude" if any(e.level == "exclude" for e in hits) else "warn" if hits else "ok"
-        out[code] = {"code": code, "status": status, "issuer": info.get("issuer", ""), "name": info.get("shortname", ""),
-                     "events": [e.as_dict() for e in hits]}
-    return out
+    return {code: classify(code, security(code), events, today) for code in codes}
 
 
 def exits(events: list[Event] | None = None, shares_only: bool = True) -> dict[str, list[tuple[str, str, Event]]]:
