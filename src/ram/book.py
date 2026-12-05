@@ -37,10 +37,11 @@ from datetime import date
 
 import numpy as np
 from scipy.optimize import minimize
+from nk_research import sizing
+from nk_research.allocation import shrunk_cov
 from scipy.stats import rankdata
 
-from . import events, factors, ml, sizing, sources, universe
-from .allocation import shrunk_cov
+from . import events, factors, ml, sources, universe
 from .assets import AssetSpec, build, carry_rate, ffill_on
 from .factors import rank_z
 from .presets import PRESETS

@@ -17,100 +17,25 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 import time
-import warnings
 
 import numpy as np
+# the models and the walk-forward fitting moved to nk-research; the feature sets, the cache and the pool stay here
+from nk_research import sizing
+from nk_research.ml import MODELS, REFIT, design, eligible, rank_target, run_one
+from nk_research.ml import sharpe as _sr
 
-from . import factors, sizing, universe
-from .factors import rank_z
+from . import factors, universe
 from .store import data_dir, single_thread_pool
 
 VERSION = 1
-REFIT = 3
-SEED = 7
 PRICE = ["mom", "rev", "lowvol", "lowbeta", "illiq"]
 SETS = [
     ("price", "ценовые факторы", PRICE, 24),
     ("all", "все факторы и оценка SAS", PRICE + ["dy", "ep", "bp", "sp", "fcfp", "roe", "lowlev", "size", "sas_pe", "sas_all"], 12),
 ]
-MODELS = [("sum", "сумма рангов (без обучения)"), ("ridge", "линейная регрессия"), ("gbm", "градиентный бустинг"),
-          ("mlp", "нейросеть")]
 BASELINES = [("mom", "моментум 12−1"), ("ep", "E/P")]
-
-
-def design(m: factors.Month, keys: list[str]) -> np.ndarray:
-    cols = []
-    for k in keys:
-        v = m.f.get(k, np.full(len(m.cols), np.nan))
-        z = np.zeros(len(v))
-        ok = np.isfinite(v)
-        if ok.sum() > 2:
-            z[ok] = rank_z(v[ok])
-        cols.append(z)
-    return np.column_stack(cols)
-
-
-def eligible(m: factors.Month, keys: list[str]) -> bool:
-    """A month enters a set when every factor of it is known for at least a third of the universe."""
-    return all(k in m.f and np.isfinite(m.f[k]).mean() >= 1 / 3 for k in keys)
-
-
-def make(model: str, seed: int):
-    from sklearn.ensemble import HistGradientBoostingRegressor
-    from sklearn.linear_model import Ridge
-    from sklearn.neural_network import MLPRegressor
-    if model == "ridge":
-        return Ridge(alpha=100.0)
-    if model == "gbm":
-        return HistGradientBoostingRegressor(max_depth=3, learning_rate=0.05, max_iter=150, min_samples_leaf=200,
-                                             l2_regularization=1.0, random_state=seed)
-    if model == "mlp":
-        return MLPRegressor(hidden_layer_sizes=(16,), activation="tanh", alpha=1.0, learning_rate_init=0.003,
-                            max_iter=200, early_stopping=True, validation_fraction=0.15, n_iter_no_change=10,
-                            random_state=seed)
-    raise ValueError(model)
-
-
-def run_one(job: tuple) -> dict:
-    """Walk-forward forecasts of one model on one feature set: {month index: forecast list}, and the importance of the
-    inputs at the last fit (the rise of the training error when one is shuffled)."""
-    from threadpoolctl import threadpool_limits
-    model, keys, min_train, data = job
-    preds: dict[int, list[float]] = {}
-    fitted, last = None, None
-    with threadpool_limits(1), warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        for i, (idx, X, y) in enumerate(data):
-            if model == "sum":
-                preds[idx] = X.mean(axis=1).tolist()
-                continue
-            if i < min_train:
-                continue
-            if fitted is None or (i - min_train) % REFIT == 0:
-                Xtr = np.vstack([d[1][np.isfinite(d[2])] for d in data[:i]])
-                ytr = np.concatenate([d[2][np.isfinite(d[2])] for d in data[:i]])
-                fitted = make(model, SEED).fit(Xtr, ytr)
-                last = (Xtr, ytr)
-            preds[idx] = fitted.predict(X).tolist()
-        importance = {}
-        if fitted is not None and last is not None:
-            Xtr, ytr = last
-            rng = np.random.default_rng(SEED)
-            pick = rng.choice(len(ytr), min(4000, len(ytr)), replace=False)
-            Xs, ys = Xtr[pick], ytr[pick]
-            base = float(np.mean((fitted.predict(Xs) - ys) ** 2))
-            for c, k in enumerate(keys):
-                Xp = Xs.copy()
-                Xp[:, c] = rng.permutation(Xp[:, c])
-                importance[k] = max(float(np.mean((fitted.predict(Xp) - ys) ** 2)) - base, 0.0)
-            total = sum(importance.values()) or 1.0
-            importance = {k: v / total for k, v in importance.items()}
-        elif model == "sum":
-            importance = {k: 1 / len(keys) for k in keys}
-    return {"preds": preds, "importance": importance}
 
 
 def _cache_path(start: str, top: int, p: universe.Panel, months: list[factors.Month]) -> object:
@@ -145,14 +70,6 @@ def forecasts(p: universe.Panel, months: list[factors.Month], start: str, top: i
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out))
     return out
-
-
-def rank_target(m: factors.Month) -> np.ndarray:
-    y = np.full(len(m.fwd), np.nan)
-    ok = np.isfinite(m.fwd)
-    if ok.sum() > 2:
-        y[ok] = rank_z(m.fwd[ok])
-    return y
 
 
 def lab(start: str = "2015-01-01", top: int = 100, cost: float = 0.002) -> dict:
@@ -205,8 +122,3 @@ def lab(start: str = "2015-01-01", top: int = 100, cost: float = 0.002) -> dict:
             "sets": [{"key": s, "title": t, "inputs": [factors.TITLE[k] for k in ks], "min_train": mt} for s, t, ks, mt in SETS],
             "models": [{"key": k, "title": t} for k, t in MODELS], "rows": rows,
             "titles": {k: factors.TITLE[k] for _, _, ks, _ in SETS for k in ks}, "elapsed": time.time() - t0}
-
-
-def _sr(x) -> float:
-    a = np.array([v for v in x if v is not None and math.isfinite(v)], float)
-    return float(a.mean() / a.std(ddof=1)) if len(a) > 2 and a.std() > 0 else math.nan

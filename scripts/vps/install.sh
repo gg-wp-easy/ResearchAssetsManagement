@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs on the VPS (scripts/vps/push.sh calls it with sudo): the lab's environment and the daily plan for the bot.
 #
-#   * REMOTE_DIR/.venv with the lab (pip install -e .);
+#   * REMOTE_DIR/.venv with nk-research (REMOTE_DIR/vendor/nk-research, push.sh brings it) and the lab (pip install -e .);
 #   * ram-plan.service: `ram account --trend main_guard --export <the bot's state>/book_plan.json` as the bot's user,
 #     with RAM_SAS_DATA=REMOTE_DIR/sas-data; ram-plan.timer runs it every day at 07:30 MSK and after a boot;
 #   * the same run records the month's decisions in the forward test's journal (REMOTE_DIR/data/forward/journal.json,
@@ -32,6 +32,8 @@ mkdir -p "$(dirname "${FORWARD_FILE}")"
 chown -R "${RUN_USER}:$(id -gn "${RUN_USER}")" "${REMOTE_DIR}"
 sudo -u "${RUN_USER}" "${PYTHON}" -m venv "${REMOTE_DIR}/.venv"
 sudo -u "${RUN_USER}" "${REMOTE_DIR}/.venv/bin/python" -m pip install --quiet --upgrade pip
+[[ -f "${REMOTE_DIR}/vendor/nk-research/pyproject.toml" ]] || fail "no ${REMOTE_DIR}/vendor/nk-research: run scripts/vps/push.sh"
+sudo -u "${RUN_USER}" "${REMOTE_DIR}/.venv/bin/python" -m pip install --quiet "${REMOTE_DIR}/vendor/nk-research"
 sudo -u "${RUN_USER}" "${REMOTE_DIR}/.venv/bin/python" -m pip install --quiet -e "${REMOTE_DIR}"
 
 log "ram-plan.service and ram-plan.timer -> ${PLAN_FILE}"

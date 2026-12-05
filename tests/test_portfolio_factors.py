@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from conftest import business_days, random_walk
-from ram import allocation, factors, sas, sources, universe
+from ram import factors, sas, sources, universe
 from ram.assets import AssetSpec, build
 from ram.rule import Params, signal, simulate
 from ram.store import Series
@@ -52,34 +52,6 @@ def test_a_round_jump_is_taken_for_an_unlisted_split():
     assert px[1] == pytest.approx(1.12)
     _, none = sources.unlisted_splits(days, np.array([10, 5, 4, 4.2, 2.1, 2.0]))  # a crash halves, it is not a split
     assert none == []
-
-
-def test_ledoit_wolf_intensity_falls_with_the_sample_and_stays_positive_definite():
-    rng = np.random.default_rng(2)
-    C = np.eye(8)
-    C[:4, :4] = C[4:, 4:] = 0.7
-    np.fill_diagonal(C, 1)
-    L = np.linalg.cholesky(C)
-    deltas = []
-    for t in (52, 520, 5200):
-        X = rng.standard_normal((t, 8)) @ L.T * 0.03
-        cov, d = allocation.shrunk_cov(X)
-        assert 0 <= d <= 1 and np.linalg.eigvalsh(cov).min() > 0
-        assert np.diag(cov) == pytest.approx(np.var(X, axis=0))  # the variances are not shrunk
-        deltas.append(d)
-    assert deltas[0] > deltas[1] > deltas[2]
-
-
-def test_hrp_splits_by_inverse_variance_and_sums_to_one():
-    assert allocation.hrp(np.diag([0.01, 0.04])) == pytest.approx([0.8, 0.2])
-    rng = np.random.default_rng(3)
-    w = allocation.hrp(np.cov(rng.standard_normal((200, 12)), rowvar=False))
-    assert w.sum() == pytest.approx(1) and (w > 0).all()
-
-
-def test_given_weights_renormalize_over_the_assets_with_history():
-    X = np.zeros((10, 2))
-    assert allocation.weights("given", X, given=np.array([0.3, 0.1])) == pytest.approx([0.75, 0.25])
 
 
 def test_portfolio_holds_its_weights_and_shares_a_late_asset_s_weight(fake_sources):
@@ -142,18 +114,3 @@ def test_factor_lab_arithmetic_on_a_known_panel(monkeypatch):
     assert res["ic"] == pytest.approx(1.0) and res["ls"] > 0 and res["turnover"] == 0
 
 
-def test_ic_and_fama_macbeth_find_the_planted_premium():
-    rng = np.random.default_rng(5)
-    months = []
-    for k in range(60):
-        a, b = rng.standard_normal(80), rng.standard_normal(80)
-        fwd = 0.01 * factors.rank_z(a) + 0.04 * rng.standard_normal(80)  # only `a` pays
-        months.append(factors.Month(t=k, u=k + 1, cols=np.arange(80), fwd=fwd, f={"mom": a, "rev": b}))
-    dates = [f"20{10 + k // 12:02d}-{k % 12 + 1:02d}-28" for k in range(61)]
-    tickers = [str(i) for i in range(80)]
-    good = factors.evaluate(months, dates, tickers, "mom", 0.0)
-    noise = factors.evaluate(months, dates, tickers, "rev", 0.0)
-    assert good["ic_t"] > 5 and abs(noise["ic_t"]) < 3
-    fm = factors.fama_macbeth(months, dates, ["mom", "rev"])
-    coef = {x["key"]: x for x in fm["rows"]}
-    assert coef["mom"]["coef"] == pytest.approx(0.12, rel=0.2) and coef["mom"]["t"] > 5 and abs(coef["rev"]["t"]) < 3

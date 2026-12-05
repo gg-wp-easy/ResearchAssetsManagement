@@ -27,10 +27,10 @@ import time
 from dataclasses import asdict, dataclass
 
 import numpy as np
+from nk_research.allocation import shrunk_cov
 
 from . import account, bonds, book, sources
 from . import bondpolicy as bp
-from .allocation import shrunk_cov
 from .assets import ffill_on
 
 CLASSES = [("book", "счёт: портфель из блоков"), ("gold", "золото"), ("fx", "валюта"), ("realty", "фонды недвижимости")]

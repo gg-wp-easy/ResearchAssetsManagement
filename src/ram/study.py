@@ -7,10 +7,11 @@ import time
 from dataclasses import replace
 
 import numpy as np
+from nk_research import allocation, regimes, sizing, tails
+from nk_research.metrics import drawdown, equity, perf, period_returns, thin, weekly_t
 
-from . import allocation, bootstrap, events, regimes, scenarios, sizing, tails
+from . import bootstrap, events, scenarios
 from .assets import AssetSpec, Basket, build, weekly
-from .metrics import drawdown, equity, perf, period_returns, thin, weekly_t
 from .rule import (CONTROLS, Control, Params, Signal, full_size_today, independent, multipliers, portfolio_weights, signal,
                    simulate, weights_today)
 

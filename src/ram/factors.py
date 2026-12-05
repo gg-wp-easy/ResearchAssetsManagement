@@ -19,10 +19,13 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import norm, rankdata
+# the arithmetic (IC, quintiles, Fama-MacBeth) moved to nk-research; the months are built here from the lab's data
+from nk_research import factors as _calc
+from nk_research.factors import WEEKS_MONTH, WEEKS_YEAR, Month, correlations, month_ends
+from nk_research.factors import rank_z  # noqa: F401 - re-exported for book.py, ml.py and the tests
+from scipy.stats import norm
 
 from . import sas, sources, universe, valuation
 from .assets import ffill_on
@@ -51,11 +54,6 @@ MODELS = [
     ("all", "все вместе", ["mom", "rev", "lowvol", "illiq", "dy", "ep", "bp", "roe", "size"]),
     ("sas", "оценка SAS против дешевизны", ["ep", "bp", "sp", "sas_pe", "sas_all"]),
 ]
-WEEKS_YEAR, WEEKS_MONTH = 52, 4
-
-
-def month_ends(dates: list[str]) -> list[int]:
-    return [i for i in range(len(dates)) if i == len(dates) - 1 or dates[i + 1][:7] != dates[i][:7]]
 
 
 def _num(x) -> float:
@@ -68,15 +66,6 @@ def class_tickers(page: str, traded: set[str]) -> tuple[str, str]:
     if page.endswith("P") and page[:-1] in traded:
         return page[:-1], page
     return page, page + "P"
-
-
-@dataclass
-class Month:
-    t: int  # the formation week in the panel
-    u: int  # the week the month ends (the next formation)
-    cols: np.ndarray  # universe columns
-    fwd: np.ndarray  # next month's total return
-    f: dict[str, np.ndarray]
 
 
 def build_months(p: universe.Panel, start: str, top: int, with_valuation: bool = True,
@@ -195,105 +184,13 @@ def report_factors(p: universe.Panel, t: int, cols: np.ndarray, reps: dict, col:
     return out
 
 
-def _spearman(x: np.ndarray, y: np.ndarray) -> float:
-    rx, ry = rankdata(x), rankdata(y)
-    if rx.std() == 0 or ry.std() == 0:
-        return math.nan
-    return float(np.corrcoef(rx, ry)[0, 1])
-
-
-def _t(x: np.ndarray) -> float:
-    x = x[np.isfinite(x)]
-    return float(x.mean() / x.std(ddof=1) * math.sqrt(len(x))) if len(x) > 2 and x.std(ddof=1) > 0 else math.nan
-
-
 def evaluate(months: list[Month], dates: list[str], tickers: list[str], key: str, cost: float, min_names: int = 20,
              title: str | None = None) -> dict | None:
-    rows = []
-    prev: set[str] | None = None
-    for m in months:
-        if key not in m.f:
-            continue
-        f, r = m.f[key], m.fwd
-        ok = np.isfinite(f) & np.isfinite(r)
-        if ok.sum() < min_names:
-            continue
-        f, r, names = f[ok], r[ok], m.cols[ok]
-        rank = rankdata(f)
-        q = np.minimum(((rank - 1) * 5 / len(f)).astype(int), 4)
-        qr = [float(r[q == g].mean()) if (q == g).any() else math.nan for g in range(5)]
-        top = {tickers[j] for j in names[q == 4]}
-        turn = 1 - len(top & prev) / len(top) if prev and top else 1.0
-        prev = top
-        ew = float(r.mean())
-        rows.append({"date": dates[m.t], "end": dates[m.u], "ic": _spearman(f, r), "q": qr, "ew": ew, "n": int(ok.sum()),
-                     "turn": turn})
-    if len(rows) < 6:
-        return None
-    ic = np.array([x["ic"] for x in rows])
-    Q = np.array([x["q"] for x in rows])
-    ew = np.array([x["ew"] for x in rows])
-    turn = np.array([x["turn"] for x in rows[1:]]) if len(rows) > 1 else np.zeros(1)
-    ls, ex = Q[:, 4] - Q[:, 0], Q[:, 4] - ew
-    net = ex - 2 * cost * np.r_[1.0, turn]
-    cum = [np.cumprod(1 + np.nan_to_num(Q[:, g])).tolist() for g in range(5)] + [np.cumprod(1 + ew).tolist()]
-    return {
-        "key": key, "title": title or TITLE.get(key, key), "months": len(rows), "from": rows[0]["date"], "to": rows[-1]["date"],
-        "names": float(np.mean([x["n"] for x in rows])),
-        "ic": float(np.nanmean(ic)), "ic_t": _t(ic), "ic_hit": float(np.mean(ic[np.isfinite(ic)] > 0)),
-        "q": (np.nanmean(Q, axis=0) * 12).tolist(), "ew": float(ew.mean() * 12),
-        "ls": float(np.nanmean(ls) * 12), "ls_t": _t(ls), "ex": float(np.nanmean(ex) * 12), "ex_t": _t(ex),
-        "net": float(np.nanmean(net) * 12), "net_t": _t(net), "turnover": float(turn.mean()),
-        "series": {"dates": [x["date"] for x in rows], "ends": [x["end"] for x in rows], "ic": ic.tolist(), "cum": cum,
-                   "net": net.tolist()},
-    }
-
-
-def rank_z(x: np.ndarray) -> np.ndarray:
-    r = rankdata(x)
-    return (r - r.mean()) / r.std() if r.std() > 0 else np.zeros(len(x))
+    return _calc.evaluate(months, dates, tickers, key, cost, min_names, title or TITLE.get(key, key))
 
 
 def fama_macbeth(months: list[Month], dates: list[str], keys: list[str]) -> dict | None:
-    coefs, r2, used = [], [], []
-    for m in months:
-        if any(k not in m.f for k in keys):
-            continue
-        X = np.column_stack([m.f[k] for k in keys])
-        ok = np.isfinite(X).all(axis=1) & np.isfinite(m.fwd)
-        if ok.sum() < max(30, 3 * len(keys)):
-            continue
-        Z = np.column_stack([np.ones(ok.sum())] + [rank_z(X[ok, i]) for i in range(len(keys))])
-        y = m.fwd[ok]
-        b, *_ = np.linalg.lstsq(Z, y, rcond=None)
-        res = y - Z @ b
-        coefs.append(b[1:])
-        r2.append(1 - res.var() / y.var() if y.var() > 0 else math.nan)
-        used.append(dates[m.t])
-    if len(coefs) < 6:
-        return None
-    B = np.array(coefs)
-    return {"from": used[0], "to": used[-1], "months": len(used), "r2": float(np.nanmean(r2)),
-            "rows": [{"key": k, "title": TITLE[k], "coef": float(B[:, i].mean() * 12), "t": _t(B[:, i])}
-                     for i, k in enumerate(keys)]}
-
-
-def correlations(months: list[Month], keys: list[str]) -> list[list[float | None]]:
-    out: list[list[float | None]] = [[None] * len(keys) for _ in keys]
-    for a in range(len(keys)):
-        out[a][a] = 1.0
-        for b in range(a + 1, len(keys)):
-            vals = []
-            for m in months:
-                if keys[a] in m.f and keys[b] in m.f:
-                    x, y = m.f[keys[a]], m.f[keys[b]]
-                    ok = np.isfinite(x) & np.isfinite(y)
-                    if ok.sum() >= 20:
-                        vals.append(_spearman(x[ok], y[ok]))
-            vals = [v for v in vals if math.isfinite(v)]
-            if len(vals) >= 6:
-                out[a][b] = out[b][a] = float(np.mean(vals))
-    return out
+    return _calc.fama_macbeth(months, dates, keys, TITLE)
 
 
 def lab(start: str = "2015-01-01", top: int = 100, cost: float = 0.002) -> dict:

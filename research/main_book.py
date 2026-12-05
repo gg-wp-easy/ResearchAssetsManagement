@@ -12,14 +12,14 @@ import sys
 from dataclasses import replace
 
 import numpy as np
+from nk_research.metrics import perf, weekly_t
+from nk_research.tails import asset_tails, tail_numbers
 
 from ram.assets import AssetSpec, build
 from ram.bootstrap import drawdown_odds
-from ram.metrics import perf, weekly_t
 from ram.presets import MAIN_BOOK
 from ram.rule import CONTROLS, Params, capped, full_size_today, signal, simulate, weights_today
 from ram.scenarios import BOT_HYPOTHETICAL, crisis_table, scenario_moves
-from ram.tails import asset_tails, tail_numbers
 
 START = "2006-02-01"  # about the bot's 300 trading days of warm-up from 2004-12-01
 

@@ -18,9 +18,9 @@ from dataclasses import replace
 from datetime import date
 
 import numpy as np
+from nk_research.metrics import perf, weekly_t
 
 from ram.assets import AssetSpec, Basket, build
-from ram.metrics import perf, weekly_t
 from ram.net import fetch_json
 from ram.presets import PRESETS
 from ram.rule import CONTROLS, Params, simulate
