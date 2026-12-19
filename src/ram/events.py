@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import threading
 import time
@@ -249,6 +250,8 @@ def issuer_securities(issuer: str, save: bool = True) -> list[dict]:
 
 
 def _user_dir() -> Path:
+    if folder := os.environ.get("RAM_USER_DATA"):
+        return Path(folder)
     root = Path(__file__).resolve().parents[2]
     return root / "data" / "user" if (root / "pyproject.toml").exists() else Path.home() / ".config" / "ram"
 

@@ -3,6 +3,7 @@ which the usual certificate stores do not know: it is trusted for moex.com only.
 from __future__ import annotations
 
 import json
+import os
 import ssl
 import time
 import urllib.error
@@ -26,7 +27,13 @@ def _moex_context() -> ssl.SSLContext:
     return ctx
 
 
+def offline() -> bool:
+    return os.environ.get("RAM_OFFLINE") == "1"
+
+
 def fetch(url: str, data: bytes | None = None, headers: dict | None = None, timeout: float = 60, tries: int = 4) -> bytes:
+    if offline():
+        raise ConnectionError("Нет данных в локальном срезе. Для загрузки запустите сеанс обновления.")
     host = urllib.parse.urlparse(url).hostname or ""
     ctx = _moex_context() if host.endswith("moex.com") else None
     request = urllib.request.Request(url, data=data, headers={"User-Agent": UA, **(headers or {})})

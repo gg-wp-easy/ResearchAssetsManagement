@@ -25,7 +25,7 @@ import numpy as np
 
 from . import book, events, sources, store, universe
 from .assets import carry_rate, ffill_on
-from .net import fetch_json
+from .net import fetch_json, offline
 from .presets import PRESETS
 
 FUTURES = ["CNYRUBF", "GLDRUBF", "IMOEXF", "RB"]  # the trend book's markets in book.MARKETS order
@@ -185,7 +185,14 @@ def share_specs() -> dict[str, dict]:
                       "spread": float((offer - bid) / price) if bid and offer and offer >= bid else None,
                       "value": float(m.get("VALTODAY") or 0)}
         return out
-    return store.cached_json("iss-tqbr-specs-types", fetch, 12)
+    try:
+        return store.cached_json("iss-tqbr-specs-types", fetch, 12)
+    except ConnectionError:
+        if not offline():
+            raise
+        # The older snapshot has lots and prices but no instrument types.
+        # Leave SECTYPE unknown so fund_menu cannot classify funds as shares.
+        return store.cached_json("iss-tqbr-specs", fetch, 12)
 
 
 def futures_specs() -> dict[str, dict]:
@@ -968,6 +975,8 @@ def _row(key: str, title: str, sim: dict, kind: str) -> dict:
 
 def _notes(s: Settings, live: dict, pl: dict) -> list[str]:
     out = []
+    if offline():
+        out.append("Локальный срез. Цены, лоты и спецификации могут относиться к разным датам.")
     if live["mmf_min"] < -0.02 * s.capital:
         out.append("денег на счёте иногда не хватало: целые лоты докупались в долг (до "
                    f"{-live['mmf_min']:,.0f} ₽) - на живом счёте брокер возьмёт за это процент")

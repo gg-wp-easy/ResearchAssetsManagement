@@ -17,7 +17,7 @@ from datetime import date, timedelta
 import numpy as np
 
 from . import sas, sources
-from .net import fetch_json
+from .net import fetch_json, offline
 from .store import data_dir
 
 ISS_DAY = ("https://iss.moex.com/iss/history/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off"
@@ -81,7 +81,7 @@ def load_weeks(year_from: int = FIRST_YEAR, progress=None) -> dict[str, tuple[st
                 have = {}
         want = [f for f in fridays(date(year, 1, 1), min(date(year, 12, 31), today - timedelta(days=1)))
                 if f.isoformat() not in have]
-        if want:
+        if want and not offline():
             with ThreadPoolExecutor(8) as pool:
                 for f, got in zip(want, pool.map(week_session, want)):
                     have[f.isoformat()] = list(got)

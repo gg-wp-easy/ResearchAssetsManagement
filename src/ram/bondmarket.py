@@ -28,7 +28,7 @@ from datetime import date, timedelta
 
 import numpy as np
 
-from .net import NotFound, fetch_json
+from .net import NotFound, fetch_json, offline
 from .store import cached_json, data_dir
 from .universe import fridays
 
@@ -150,7 +150,7 @@ def load_year(year: int, keep: set[str] | None = None, progress=None) -> tuple[d
     have, nm = blob.get("weeks", {}), blob.get("names", {})
     want = [f for f in fridays(date(year, 1, 1), min(date(year, 12, 31), today - timedelta(days=1)))
             if f.isoformat() not in have]
-    if want:
+    if want and not offline():
         with ThreadPoolExecutor(8) as pool:
             for f, (day, rows, n) in zip(want, pool.map(lambda f: week_session(f, keep), want)):
                 have[f.isoformat()] = [day, rows]
@@ -230,7 +230,7 @@ def schedules(secids, progress=None) -> dict[str, dict]:
         return last >= today and now - h.get("fetched", 0) > 7 * 86400
 
     want = sorted({s for s in secids if stale(s)})
-    if want:
+    if want and not offline():
         def job(s: str):
             try:
                 return s, bondization(s)
@@ -266,7 +266,7 @@ def curve(days: list[str]) -> dict[str, list[list[float]]]:
     except ValueError:
         have = {}
     want = [d for d in days if d >= CURVE_FROM and d not in have]
-    if want:
+    if want and not offline():
         with ThreadPoolExecutor(8) as pool:
             for d, got in zip(want, pool.map(_zcyc_day, want)):
                 have[d] = got
