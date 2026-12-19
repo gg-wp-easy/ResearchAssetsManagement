@@ -48,7 +48,7 @@ PORTFOLIOS = {
 FUND_BETA_FALLBACK = (0.4, 0.2)  # a real-estate fund with less than half a year of prices: assumed betas (MCFTR, OFZ)
 WEEKS = book.WEEKS
 ISS_TQBR = ("https://iss.moex.com/iss/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off"
-            "&iss.only=securities,marketdata&securities.columns=SECID,SHORTNAME,LOTSIZE,PREVPRICE"
+            "&iss.only=securities,marketdata&securities.columns=SECID,SHORTNAME,LOTSIZE,PREVPRICE,SECTYPE"
             "&marketdata.columns=SECID,LAST,BID,OFFER,VALTODAY")
 ISS_FORTS = ("https://iss.moex.com/iss/engines/futures/markets/forts/securities.json?iss.meta=off"
              "&iss.only=securities,marketdata&securities.columns=SECID,SHORTNAME,ASSETCODE,LASTTRADEDATE,MINSTEP,"
@@ -181,10 +181,11 @@ def share_specs() -> dict[str, dict]:
                 continue
             bid, offer = m.get("BID"), m.get("OFFER")
             out[k] = {"name": s.get("SHORTNAME") or k, "lot": int(s["LOTSIZE"]), "price": float(price),
+                      "sec_type": str(s.get("SECTYPE") or ""),
                       "spread": float((offer - bid) / price) if bid and offer and offer >= bid else None,
                       "value": float(m.get("VALTODAY") or 0)}
         return out
-    return store.cached_json("iss-tqbr-specs", fetch, 12)
+    return store.cached_json("iss-tqbr-specs-types", fetch, 12)
 
 
 def futures_specs() -> dict[str, dict]:
@@ -832,6 +833,24 @@ PLAN_VERSION = 3  # 2: own bonds as issues (kind "bond_issue"); 3: the whole cap
 SLEEVE_KEYS = ("equity", "bonds", "trend", "cash")
 
 
+def _plan_rows(pl: dict) -> list[dict]:
+    C = pl["capital"]
+    rows = []
+    for r in pl["rows"]:
+        if r["kind"] in ("mmf", "gold", "fx_bond"):
+            continue
+        row = {"kind": r["kind"], "code": r["code"], "name": r["name"], "weight": r["target"] / C if C > 0 else 0.0,
+               "lot": r["lot"], "price": r["price"], "status": r.get("status", "ok"), "events": r.get("events", [])}
+        if r["kind"] == "bond_issue":
+            row.update({k: r[k] for k in ("accint", "face", "price_pct", "bond_kind", "ytm", "duration")})
+        rows.append(row)
+    held = sum(r["weight"] for r in rows)
+    mmf = next(r for r in pl["rows"] if r["kind"] == "mmf")
+    rows.append({"kind": "mmf", "code": mmf["code"], "name": mmf["name"], "weight": max(0.0, 1 - held), "lot": mmf["lot"],
+                 "price": mmf["price"], "status": "ok", "events": []})
+    return rows
+
+
 def export(req: dict) -> dict:
     """The plan for the trading bot (trade-t-bot reads the file, compares it with the broker account and shows the
     orders in the app): today's weights of the book as shares of the book's capital - every picked share, the bond,
@@ -854,19 +873,14 @@ def export(req: dict) -> dict:
     pl = plan(d, o, mk, s, res, cap)
     today = book.today_section(d, o, res)
     C = pl["capital"]
-    rows = []
-    for r in pl["rows"]:
-        if r["kind"] in ("mmf", "gold", "fx_bond"):
-            continue
-        row = {"kind": r["kind"], "code": r["code"], "name": r["name"], "weight": r["target"] / C if C > 0 else 0.0,
-               "lot": r["lot"], "price": r["price"], "status": r.get("status", "ok"), "events": r.get("events", [])}
-        if r["kind"] == "bond_issue":
-            row.update({k: r[k] for k in ("accint", "face", "price_pct", "bond_kind", "ytm", "duration")})
-        rows.append(row)
-    held = sum(r["weight"] for r in rows)
-    mmf = next(r for r in pl["rows"] if r["kind"] == "mmf")
-    rows.append({"kind": "mmf", "code": mmf["code"], "name": mmf["name"], "weight": max(0.0, 1 - held), "lot": mmf["lot"],
-                 "price": mmf["price"], "status": "ok", "events": []})
+    rows = _plan_rows(pl)
+    menu = {}
+    if s.portfolio == "w50" and o.trend == "main_guard" and o.bonds == "own" and o.events:
+        from .fund_menu import build
+        try:
+            menu["fund_menu"] = build(d, o, mk, s)
+        except Exception as exc:  # an optional comparison must never prevent publishing the daily base plan
+            menu["fund_menu_error"] = type(exc).__name__
     futures = [{"code": f["code"], "market": f["market"], "weight": f["target"] / C, "trend_weight": f["trend"] / C,
                 "value": f["value"], "margin_one": f["margin_one"]} for f in pl["futures"]]
     h = res["held"][-1]
@@ -885,7 +899,7 @@ def export(req: dict) -> dict:
                   "rule": o.trend},
         "rows": rows, "futures": futures,
         "worst": [{"label": x["label"], "loss": x["loss"]} for x in today["scenarios"][:3]], "limit": o.limit,
-        "capital": _capital_export(cap, pl),
+        "capital": _capital_export(cap, pl), **menu,
     })
 
 
