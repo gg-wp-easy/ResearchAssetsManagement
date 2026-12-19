@@ -18,6 +18,11 @@ def test_fund_export_offline(monkeypatch, tmp_path):
     issue = dict(secid="FAKE", name="bond", face=1000, price=95, accint=15, ytm=0.1, duration=2)
     d.bond_policy = dict(mix={"ofz_short": 1.0}, today={"ofz_short": [issue]},
                          regime="x", title="test", since="2015-01-01", key=0)
+    d.bond_policy["today"]["corp_float"] = [dict(issue, secid="FLOAT")]
+    d.bond_policy["cb_mixes"] = {"tight": {"corp_float": 1.}, "hold": {"corp_float": .4, "ofz_short": .6},
+                                  "ease": {"ofz_ladder": 1.}}
+    for key in ("tight", "hold", "ease"):
+        d.returns[f"bonds:cb_{key}"] = d.returns["bonds:own"]
     mk = fake_market(d, 1_000)
     mk.shares = {k: {"lot": 10, "price": 5, "sec_type": "J"} for k in ("TEST", "OTHER", "SBGB", "SBRB", "SBMX", "LQDT")}
     mk.shares["TEST"]["sec_type"] = "1"
@@ -34,6 +39,11 @@ def test_fund_export_offline(monkeypatch, tmp_path):
     assert set(menu["equity"]) == {"composite", "ew", "gbm", "mcftr"}
     assert set(menu["bonds"]) == {"ofz", "own", "corp"}
     assert menu["bonds"]["own"]["rows"][0]["accint"] == 15
+    assert set(menu["cb_modes"]) == {"tight", "hold"}  # no eligible ladder issues
+    assert menu["cb_modes"]["tight"]["rows"][0]["code"] == "FLOAT"
+    assert [(r["code"], r["weight"]) for r in menu["cb_modes"]["hold"]["rows"]] == [("FAKE", .6), ("FLOAT", .4)]
+    assert menu["bonds"]["own"]["rows"][0]["code"] == "FAKE" and p["bond_policy"]["mix"] == {"ofz_short": 1.}
+    assert d.bond_policy["regime"] == "x"
     assert menu["bonds"]["ofz"]["rows"][0]["code"] == "SBGB"
     assert menu["equity"]["composite"]["rows"][0]["status"] == "exclude"
     assert [(r["code"], r["weight"]) for r in menu["equity"]["ew"]["rows"]] == [("TEST", .5), ("OTHER", .5)]

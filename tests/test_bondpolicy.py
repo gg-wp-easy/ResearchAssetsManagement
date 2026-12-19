@@ -46,3 +46,19 @@ def test_moving_between_kinds_pays_its_cost() -> None:
     assert out[1] == pytest.approx(0.01) and out[4] == pytest.approx(0.01)
     assert out[5] == pytest.approx(0.01 - 2 * 0.001), "all of a sold and b bought"
     assert np.isnan(out[0])
+
+
+def test_manual_regime_only_changes_the_last_decision():
+    rng = np.random.default_rng(42)
+    series = {k: rng.normal(0.002, 0.001, 241) for k in bp.CANDIDATES}
+    ends = list(range(0, 241, 4))
+    regimes = [("hold", "ease", "tight")[(t // 4) % 3] for t in range(241)]
+    choices = {}
+    base = bp.walk_forward(series, ends, regimes)
+    assert bp.walk_forward(series, ends, regimes, alternatives=choices) == base
+    assert set(choices) == {"tight", "hold", "ease"}
+    for mode, mix in choices.items():
+        _, expected = bp.walk_forward(series, ends, regimes[:-1] + [mode])
+        assert mix == pytest.approx(expected[240])
+        assert sum(mix.values()) == pytest.approx(1., abs=5e-4)
+    assert choices["tight"]["corp_float"] > choices["ease"]["corp_float"]

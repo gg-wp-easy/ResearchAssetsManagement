@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from . import account, book
+from . import account, bondpolicy, book
 
 
 def build(d, o, mk, settings) -> dict:
@@ -48,6 +48,8 @@ def build(d, o, mk, settings) -> dict:
                 menu[side][key] = {"rows": rows, "beta": beta}
             except (KeyError, ValueError, ArithmeticError):
                 continue  # never substitute another rule when data for this variant are missing
+    if "own" in menu["bonds"]:
+        menu["cb_modes"] = _cb_modes(d, o, mk, s, held, scen, t)
     # Loss contributions are linear in the three weights. Keep vectors grouped by scenario,
     # including each historical window, so the bot can re-evaluate the limit at every split.
     moves = scen.sleeve_moves(d.pos[o.trend][t], 1., 1.)
@@ -56,3 +58,30 @@ def build(d, o, mk, settings) -> dict:
     menu["scenarios"] = [{"label": item["label"], "moves": moves[scen.group == i].tolist()}
                          for i, item in enumerate(scen.items)]
     return menu
+
+
+def _cb_modes(d, o, mk, settings, held, scen, t) -> dict:
+    """Rebuild the own issues and measure each mix against the same OFZ benchmark as the base plan."""
+    policy = d.bond_policy or {}
+    options = {}
+    variant = replace(o, equity="mcftr", bonds="own")
+    eligible = account.without_exits(policy.get("today", {}))
+    for mode, title in bondpolicy.REGIMES:
+        try:
+            mix = policy["cb_mixes"][mode]
+            if not mix or not all(eligible.get(k) for k in mix):
+                continue
+            data = replace(d, bond_policy={**policy, "today": eligible, "mix": mix, "title": title, "regime": mode},
+                           returns={**d.returns, "bonds:own": d.returns[f"bonds:cb_{mode}"]})
+            bk = book.assemble(data, variant)
+            if not book.ready(bk, t)[1]:
+                continue
+            beta = book.decide(data, bk, t, held["held"][0, :3], scen)["betas"][1]
+            rows = account._plan_rows(account.plan(data, variant, mk, settings, held))
+            rows = [dict(r, weight=r["weight"] / held["held"][0, 1]) for r in rows if r["kind"] == "bond_issue"]
+            if not rows or not np.isfinite(beta) or any(r["price"] <= 0 or r["lot"] < 1 for r in rows):
+                continue
+            options[mode] = {"title": title, "mix": mix, "rows": rows, "beta": beta}
+        except (KeyError, ValueError, ArithmeticError):
+            continue
+    return options

@@ -74,7 +74,25 @@ def _prior(regime: str, alive: list[str]) -> dict[str, float]:
     return {k: v / s for k, v in p.items()}
 
 
-def walk_forward(series: dict[str, np.ndarray], ends: list[int], regime: list[str]) -> tuple[dict[int, dict], dict[int, dict]]:
+def _fit(g: str, alive: list[str], past: np.ndarray, labels: list[str]) -> dict[str, float]:
+    """Fit one decision using the observed regimes at the start of completed periods."""
+    prior = _prior(g, alive)
+    ok = np.isfinite(past).all(axis=1)
+    same = ok & np.array([label == g for label in labels], bool)
+    if same.sum() < MIN_MONTHS or ok.sum() < 2 * len(alive):
+        return prior
+    mu_all, mu_g = past[ok].mean(axis=0), past[same].mean(axis=0)
+    n = same.sum()
+    mu = (n * mu_g + SHRINK_MONTHS * mu_all) / (n + SHRINK_MONTHS)
+    cov = np.cov(past[ok].T) if len(alive) > 1 else np.atleast_2d(past[ok].var())
+    cov = 0.5 * cov + 0.5 * np.diag(np.diag(cov))  # half way to the diagonal: few months, five kinds
+    w = optimum(mu, cov)
+    mix = {k: TO_PRIOR * prior.get(k, 0.0) + (1 - TO_PRIOR) * float(x) for k, x in zip(alive, w)}
+    return {k: v for k, v in mix.items() if v > 1e-4}
+
+
+def walk_forward(series: dict[str, np.ndarray], ends: list[int], regime: list[str],
+                 *, alternatives: dict | None = None) -> tuple[dict[int, dict], dict[int, dict]]:
     """({month-end week: prior mix}, {month-end week: optimised mix}) - the optimum of month i uses months before i."""
     M = {k: monthly(series[k], ends) for k in CANDIDATES if k in series}
     rules: dict[int, dict] = {}
@@ -84,22 +102,14 @@ def walk_forward(series: dict[str, np.ndarray], ends: list[int], regime: list[st
         alive = [k for k in M if np.isfinite(series[k][max(0, t - 3):t + 1]).all()]  # the kind trades at t
         if not alive:
             continue
-        prior = _prior(g, alive)
-        rules[t] = prior
+        rules[t] = _prior(g, alive)
         past = np.column_stack([M[k][:i] for k in alive]) if i else np.zeros((0, len(alive)))
-        ok = np.isfinite(past).all(axis=1)
-        same = ok & np.array([regime[ends[j]] == g for j in range(i)], bool)
-        if same.sum() < MIN_MONTHS or ok.sum() < 2 * len(alive):
-            opts[t] = prior
-            continue
-        mu_all, mu_g = past[ok].mean(axis=0), past[same].mean(axis=0)
-        n = same.sum()
-        mu = (n * mu_g + SHRINK_MONTHS * mu_all) / (n + SHRINK_MONTHS)
-        cov = np.cov(past[ok].T) if len(alive) > 1 else np.atleast_2d(past[ok].var())
-        cov = 0.5 * cov + 0.5 * np.diag(np.diag(cov))  # half way to the diagonal: few months, five kinds
-        w = optimum(mu, cov)
-        mix = {k: TO_PRIOR * prior.get(k, 0.0) + (1 - TO_PRIOR) * float(x) for k, x in zip(alive, w)}
-        opts[t] = {k: v for k, v in mix.items() if v > 1e-4}
+        labels = [regime[w] for w in ends[:i]]
+        opts[t] = _fit(g, alive, past, labels)
+        if alternatives is not None and t == ends[-1]:
+            # Only today's assumption changes. Never relabel a historical observation.
+            for mode in REGIME_TITLES:
+                alternatives[mode] = opts[t] if mode == g else _fit(mode, alive, past, labels)
     return rules, opts
 
 

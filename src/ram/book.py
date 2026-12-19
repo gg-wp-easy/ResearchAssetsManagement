@@ -431,6 +431,9 @@ def bond_sleeve(d: Data) -> None:
         for suffix in ("", ":tax"):
             if k + suffix in sl.returns:
                 d.returns[f"fx:{k}{suffix}"] = on_weeks(sl.dates, sl.returns[k + suffix], d.dates)
+    # Fixed mix histories for today's scenario betas only, never for backtest performance.
+    for mode, mix in sl.policy.get("cb_mixes", {}).items():
+        d.returns[f"bonds:cb_{mode}"] = on_weeks(sl.dates, bonds.blend(sl.returns, mix), d.dates)
     d.bond_policy = {**sl.policy, "today": sl.today}
     d.notes.extend(n for n in sl.notes if n not in d.notes)
 

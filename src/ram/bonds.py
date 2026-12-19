@@ -588,13 +588,15 @@ def policy_mixes(days: list[str], ends: list[int], returns: dict[str, np.ndarray
         notes.append(f"ключевая ставка не загрузилась ({e}): режим ЦБ везде «пауза»")
         key = np.full(len(days), np.nan)
     regime = bp.regimes(days, key)
-    rules, opts = bp.walk_forward({k: returns[f"{k}:tax"] for k in bp.CANDIDATES}, ends, regime)
+    alternatives = {}
+    rules, opts = bp.walk_forward({k: returns[f"{k}:tax"] for k in bp.CANDIDATES}, ends, regime,
+                                  alternatives=alternatives)
     for suffix in ("", ":tax"):
         S = {k: returns[k + suffix] for k in bp.CANDIDATES}
         returns["base" + suffix] = blend({k: returns[k + suffix] for k in bp.BASE}, bp.BASE)
         returns["policy_rule" + suffix] = bp.dynamic_blend(S, rules, len(days))
         returns["policy" + suffix] = bp.dynamic_blend(S, opts, len(days))
-    return bp.describe(regime, days, key, rules, opts)
+    return {**bp.describe(regime, days, key, rules, opts), "cb_mixes": alternatives}
 
 
 PLAN_ISSUES = 15  # issues in the account's plan: every one is an order placed by hand
