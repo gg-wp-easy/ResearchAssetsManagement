@@ -51,7 +51,7 @@ function NumField({ label, value, onChange, step = 1, scale = 1, suffix, min = 0
   );
 }
 
-export function AccountPage() {
+export function AccountPage({ autoRun }: { autoRun: boolean }) {
   const [opts, setOpts] = useState<Opts>(savedOpts);
   const [saved, setSaved] = useState<AccountSettings | null>(null);
   const [draft, setDraft] = useState<AccountSettings | null>(null);
@@ -67,12 +67,13 @@ export function AccountPage() {
   };
   useEffect(() => {
     api.accountSettings().then((s) => { setSaved(s); setDraft(s); }).catch((e) => setError((e as Error).message));
-    run(opts);
+    if (autoRun) run(opts);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(saved);
   const apply = async () => {
     if (!draft) return;
+    if (!autoRun && !dirty) return run(opts);
     setBusy(true);
     setError("");
     try {
@@ -198,7 +199,7 @@ export function AccountPage() {
       {error && <Note kind="warn">Не посчиталось: {error}</Note>}
       {!res && busy && <div className="loading"><div className="spinner" /></div>}
       {res && <AccountView r={res} stale={busy} />}
-      <ForwardCard />
+      {(autoRun || res) && <ForwardCard />}
     </div>
   );
 }

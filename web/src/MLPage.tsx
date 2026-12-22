@@ -5,7 +5,7 @@ import { day, num, pct } from "./format";
 import { Card, Note, TableWrap, V } from "./ui";
 import { Guide, Term } from "./help";
 
-export function MLPage() {
+export function MLPage({ autoRun }: { autoRun: boolean }) {
   const [req, setReq] = useState<FactorRequest>(savedLabRequest);
   const [res, setRes] = useState<MLLab | null>(null);
   const [busy, setBusy] = useState(false);
@@ -18,7 +18,7 @@ export function MLPage() {
     try { localStorage.setItem(LAB_KEY, JSON.stringify(r)); } catch { /* storage blocked */ }
     api.ml(r).then(setRes).catch((e) => setError((e as Error).message)).finally(() => setBusy(false));
   };
-  useEffect(() => { run(req); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (autoRun) run(req); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const years = Array.from({ length: 2025 - 2015 }, (_, i) => 2015 + i);
   const rowKey = (x: MLRow) => x.key.startsWith("ml_") ? x.key : `${x.set}_${x.key}`;

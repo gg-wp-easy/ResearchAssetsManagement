@@ -33,7 +33,7 @@ function saved(): FactorRequest {
   return DEFAULT;
 }
 
-export function Factors() {
+export function Factors({ autoRun }: { autoRun: boolean }) {
   const [req, setReq] = useState<FactorRequest>(saved);
   const [res, setRes] = useState<FactorLab | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,7 +49,7 @@ export function Factors() {
       if (!x.factors.some((f) => f.key === sel) && x.factors.length) setSel(x.factors[0].key);
     }).catch((e) => setError((e as Error).message)).finally(() => setBusy(false));
   };
-  useEffect(() => { run(req); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (autoRun) run(req); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const years = Array.from({ length: 2025 - 2015 }, (_, i) => 2015 + i);
   return (

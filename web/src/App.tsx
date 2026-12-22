@@ -43,6 +43,14 @@ function route(): { page: "explore" | "factors" | "ml" | "book" | "bonds" | "acc
   return { page: "explore", tab };
 }
 
+// These sections start fetching results as soon as they mount. Forms with a
+// separate run button can render immediately, with their initial run disabled.
+const deferredSections: Partial<Record<ReturnType<typeof route>["page"], string>> = {
+  bonds: "Облигации из выпусков",
+  capital: "Весь капитал",
+  events: "События Мосбиржи",
+};
+
 export default function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [metaError, setMetaError] = useState("");
@@ -52,7 +60,10 @@ export default function App() {
   const [result, setResult] = useState<{ r: StudyResult; slots: number[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [nav, setNav] = useState(route);
+  const [nav, setNav] = useState(() => ({
+    ...route(), restored: (window as Window & { nkRestored?: boolean }).nkRestored === true,
+  }));
+  const deferred = nav.restored && deferredSections[nav.page];
   const [mode, setMode] = useState<ThemeMode>(savedThemeMode);
 
   useEffect(() => { applyThemeMode(mode); }, [mode]);
@@ -76,13 +87,16 @@ export default function App() {
   const metaRef = useRef<Meta | null>(null);
   useEffect(() => {
     const on = () => {
-      setNav(route());
+      setNav({ ...route(), restored: false });
       if (metaRef.current && window.location.hash.includes("preset=")) openLinked(metaRef.current);
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    // Never replay a one-shot preset when restoring the desktop session.
+    if (nav.restored && window.location.hash.includes("?"))
+      window.history.replaceState(null, "", window.location.hash.split("?")[0]);
     api.meta().then((m) => {
       setMeta(m);
       metaRef.current = m;
@@ -145,14 +159,27 @@ export default function App() {
         </label>
       </header>
 
-      {nav.page === "factors" && <Factors />}
-      {nav.page === "ml" && <MLPage />}
-      {nav.page === "book" && <BookPage />}
-      {nav.page === "bonds" && <BondsPage />}
-      {nav.page === "account" && <AccountPage />}
-      {nav.page === "capital" && <CapitalPage />}
+      {deferred && (
+        <main className="lab">
+          <header className="lab-head">
+            <h1>{deferred}</h1>
+            <p>{nav.page === "events"
+              ? "Раздел восстановлен. Откройте ленту, чтобы проверить события по портфелям."
+              : "Раздел восстановлен. Чтобы увидеть результаты, запустите расчёт."}</p>
+          </header>
+          <section><button type="button" className="primary" onClick={() => setNav({ ...nav, restored: false })}>
+            {nav.page === "events" ? "Открыть ленту" : "Запустить расчёт"}
+          </button></section>
+        </main>
+      )}
+      {nav.page === "factors" && <Factors autoRun={!nav.restored} />}
+      {nav.page === "ml" && <MLPage autoRun={!nav.restored} />}
+      {nav.page === "book" && <BookPage autoRun={!nav.restored} />}
+      {nav.page === "bonds" && !deferred && <BondsPage />}
+      {nav.page === "account" && <AccountPage autoRun={!nav.restored} />}
+      {nav.page === "capital" && !deferred && <CapitalPage />}
       {nav.page === "help" && <HelpPage />}
-      {nav.page === "events" && <EventsPage />}
+      {nav.page === "events" && !deferred && <EventsPage />}
       {nav.page === "theory" && <Theory />}
       {nav.page === "about" && <About onOpen={openPreset} />}
       {nav.page === "explore" && (

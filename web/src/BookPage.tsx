@@ -34,7 +34,7 @@ function lineColor(t: Theme, key: string): string {
     ?? (key.startsWith("trend:") ? t.series[2] : t.gray);
 }
 
-export function BookPage() {
+export function BookPage({ autoRun }: { autoRun: boolean }) {
   const [req, setReq] = useState<BookRequest>(saved);
   const [res, setRes] = useState<BookResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,7 +49,7 @@ export function BookPage() {
   };
   useEffect(() => {
     api.meta().then((m) => setControls(m.controls.map((c) => c.name))).catch(() => { /* the list stays short */ });
-    run(req);
+    if (autoRun) run(req);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const share = req.method === "risk";
