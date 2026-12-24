@@ -267,6 +267,27 @@ ol.path li::marker { color: var(--accent); font-weight: 600; }
 .warn-text { color: var(--neg); }
 .ghost.small { padding: 0.2rem 0.6rem; font-size: 0.8rem; }
 .lab { padding-block: 1.2rem 3rem; display: grid; gap: 1rem; max-width: 1280px; margin: 0 auto; width: 100%; box-sizing: border-box; padding-inline: 16px; }
+/* In Electron the header may wrap. Give both scrolling panes exactly the space below it. */
+@media (min-width: 981px) {
+  .app[data-desktop]:has(> .explore) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+  }
+  .app[data-desktop] > .explore {
+    max-width: none;
+    margin: 0;
+    padding-bottom: 1rem;
+    grid-template-columns: clamp(340px, 20vw, 440px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .app[data-desktop] .side { position: static; max-height: 100%; }
+  .app[data-desktop] .results { overflow: auto; }
+  .app[data-desktop] .tabs { top: 0; }
+  .app[data-desktop] > .lab { max-width: none; }
+  .app[data-desktop] .chart { min-height: min(30dvh, 480px); }
+}
 .lab-head h1 { margin: 0 0 0.3rem; font-size: 1.5rem; }
 .lab-head p { margin: 0; color: var(--ink-2); max-width: 70ch; }
 .lab-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.8rem 1.2rem; }

@@ -133,7 +133,7 @@ export default function App() {
 
   const Section = TABS.find((t) => t[0] === nav.tab)![2];
   return (
-    <div className="app">
+    <div className="app" data-desktop={window.location.protocol === "app:" || undefined}>
       <header className="top">
         <a className="brand" href="#/"><img className="logo" src="/favicon.svg" alt="" />Лаборатория активов</a>
         <nav className="pages" aria-label="Разделы сайта">
